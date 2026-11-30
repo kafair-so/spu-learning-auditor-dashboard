@@ -101,6 +101,13 @@
 - Tests: new/previous folder cases 23/23 pass. Full suite initial 69/73: three failures only expected old manifest version; Chromium Moodle fixture ETIMEDOUT. Updated those three version expectations only; targeted rerun 26/26 passed. Combined 72/73 across runs, not a clean full-suite pass. Syntax 103/103. All source files retained; no scoring, video, storage, backend, deployment or other track changes. See included TEST-RESULTS-0.3.33.txt. No 90% accuracy claim.
 - Next: owner rescan sessions 12/13 with 0.3.33, confirm not found documents / fail rather than needs_review; compare populated folders and existing video results. Rollback full 0.3.32 if regression. Do not rewrite previously confirmed results automatically.
 
+## 0.3.34 — Rendered empty state and full-course scan (30 November 2026)
+
+OWNER reported 0.3.33 still returned needs_review/loading in independently confirmed empty sessions 12/13, and explicitly requests normal whole-course scanning, not separate manual folder scans. Exact live DOM cause remains unverified. Base SHA-256 `e09163278d885dc90bfe77dd7453d682da14c7a6ac7ba3b64b53e930598a9a5b`; full 0.3.34 ZIP `SPU-Learning-Auditor-Local-Legacy-0.3.34.zip` SHA-256 `136996d12e92c9efc078152ebe43baa110b6d46bdfe9da657a1d24ed7531fef7`, ZIP integrity checked. Local candidate only.
+
+- Normal whole-course background scan calls updated Drive reader through inspectCloudFolder; no separate popup action required. Normalizes flattened empty prompt and smart quotes, distinguishes rendered progress from hidden/offscreen indicators, allows stable foreground observations of definitive empty state on interactive page only with appropriate destination and no rows/unknown rows/network fault/visible progress. Timeout alone never means empty. Existing populated folder handling, LL scoring, video, storage and backend unchanged. Optional popup folder diagnostic is troubleshooting only.
+- Targeted tests 30/30, full 75/76 (Chromium Moodle DOM fixture ENOTEMPTY temporary-profile cleanup; not verified passed), 103 non-vendor syntax checks passed. Actual authenticated Drive/Moodle and saved PDF acceptance pending. Rescan full course in 0.3.34, compare sessions 12/13 (expected fail for empty folder with no alternative evidence) and other populated folders. If unresolved obtain actual diagnostic evidence, not speculative fail. No deployment or other-track changes. Rollback 0.3.33.
+
 ## Change log
 
 - 2026-11-24 — เพิ่มข้อมูลปฏิบัติจาก Archive: policy/เวอร์ชันที่มีหลักฐาน, test/ZIP/checksum, regression guard และข้อห้ามข้าม track; Source-grounded enrichment commit `2200787f6e2d`. สถานะดังกล่าวเป็น historical baseline ไม่ได้ยืนยัน runtime วันนี้
