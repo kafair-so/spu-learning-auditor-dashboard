@@ -104,6 +104,10 @@ Owner-approved semantics: confirmed destination restriction, missing/deleted sou
 
 LL 0.3.31 local candidate adds Google Drive visible inventory document evidence, contextual URL promotion, duplicate/shared-folder session safeguards, TH/EN reasons and three-attempt fresh-tab/longer-wait/foreground retry. 13/13 new tests; full suite 62/63 with Chromium timeout. Not authenticated/browser verified; only visible metadata, not all child contents/permissions. OneDrive/SharePoint/nested folder and all-destination taxonomy rollout pending. See HANDOFF_LL.md for actual artifact hash and acceptance. DB/LC/DL/QA untouched; evaluate backport without importing LL scoring. Do not mark parity verified.
 
+## LL 0.3.32 folder reader follow-up — 30 November 2026
+
+0.3.31 user report: correct teaching-material classification, unresolved folder inventory sessions 2/3. 0.3.32 expands semantic DOM list recognition/nested ID handling, supports structured metadata name-only evidence without inventing URL, and exposes specific per-attempt failure reasons. Confirmed source failure vs local uncertainty contract unchanged. Targeted 19/19, full 67/68 (Chromium profile cleanup error), 103 syntax checks. Live Drive/Moodle and exact root cause remain unverified. Other tracks unchanged; no parity claim. See HANDOFF_LL.md for hash and rollback.
+
 ## Change log
 
 - **2026-11-25 — QA track:** บันทึก QA เป็นสายที่ 5 ใน Shared Core และขยาย Parity Matrix; การพัฒนาและ testing ยังเป็น `planned` ไม่มีการแก้ Scanner/QA Production.
