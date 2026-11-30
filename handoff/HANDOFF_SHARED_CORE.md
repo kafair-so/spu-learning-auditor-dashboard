@@ -116,6 +116,10 @@ OWNER confirms LL 0.3.32 populated folders scan normally; sessions 12/13 are act
 
 0.3.33 still pending on owner-confirmed empty sessions 12/13. 0.3.34 normalizes rendered empty prompts and checks visible progress/foreground stability within existing whole-course scan; optional direct probe not required. Targeted 30/30, full 75/76 (Chromium cleanup error), syntax 103/103. Actual Drive acceptance pending. No scoring changes or backport; see LL Handoff.
 
+## LL 0.3.36 folder and dual mode — 30 November 2026
+
+OWNER confirms 0.3.34 regression: populated session 10 unresolved and empty 12/13 unresolved. LL 0.3.36 includes separate serial folder batch, transient polling recovery, retained positive evidence, per-attempt diagnostics and explicit empty-vs-local handling. Simulated 10/12/13 batch passes; authenticated verification still pending. Targeted 45/45, full 89/90 (Chromium ETIMEDOUT), syntax 109/109. Fully Online mode/rubric is LL-specific; never copy to other tracks implicitly. DB/LC/DL/QA and backend untouched. See LL Handoff for hash and limits.
+
 ## Change log
 
 - **2026-11-25 — QA track:** บันทึก QA เป็นสายที่ 5 ใน Shared Core และขยาย Parity Matrix; การพัฒนาและ testing ยังเป็น `planned` ไม่มีการแก้ Scanner/QA Production.
