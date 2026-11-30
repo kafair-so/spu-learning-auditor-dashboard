@@ -112,6 +112,10 @@ LL 0.3.31 local candidate adds Google Drive visible inventory document evidence,
 
 OWNER confirms LL 0.3.32 populated folders scan normally; sessions 12/13 are actually empty. LL 0.3.33 recognizes definitive rendered empty prompt in TH/EN and separates stale aria-busy from visible progress. Verified no eligible documents -> fail; unknown/loading/network remains retry/review. Positive file reader unchanged. Folder tests 23/23, combined regression 72/73 across runs (Chromium timeout), syntax 103/103. Live acceptance of 0.3.33 pending. Backport only after acceptance; other tracks unchanged. See LL Handoff.
 
+## LL 0.3.34 whole-course folder integration — 30 November 2026
+
+0.3.33 still pending on owner-confirmed empty sessions 12/13. 0.3.34 normalizes rendered empty prompts and checks visible progress/foreground stability within existing whole-course scan; optional direct probe not required. Targeted 30/30, full 75/76 (Chromium cleanup error), syntax 103/103. Actual Drive acceptance pending. No scoring changes or backport; see LL Handoff.
+
 ## Change log
 
 - **2026-11-25 — QA track:** บันทึก QA เป็นสายที่ 5 ใน Shared Core และขยาย Parity Matrix; การพัฒนาและ testing ยังเป็น `planned` ไม่มีการแก้ Scanner/QA Production.
