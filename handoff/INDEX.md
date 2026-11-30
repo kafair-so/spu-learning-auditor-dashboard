@@ -85,6 +85,10 @@ Full-course folder empty-state follow-up to 0.3.33; normal course scan supported
 
 LL 0.3.36 includes intermediate 0.3.35 reliability changes and two selectable local criteria modes (Legacy and Fully Online GR/GS), overview + DB-style session details. Fully Online local-only; legacy scoring unchanged. Targeted 45/45, full 89/90 (Chromium timeout), syntax 109/109. Live acceptance pending, no deployment. See [HANDOFF_LL.md](HANDOFF_LL.md).
 
+## Latest LL local candidate — 0.3.37 (30 November 2026)
+
+Fully Online Pre/Post presence-only exception; no count inspection or manual count confirmation. Legacy policy unchanged. Targeted 16/16, full 90/91 (Chromium timeout), syntax 107/107. Local package, live acceptance pending. See [HANDOFF_LL.md](HANDOFF_LL.md).
+
 ## Change log
 
 - **2026-11-25 — Independent QA Auditor track (design only):** เพิ่ม [HANDOFF_QA.md](HANDOFF_QA.md) เป็นสายพัฒนาที่ 5 ของ Extension. อ้าง Course QA integration `0.13.34`, current target GR/GS 2569/1, separation of Raw/Eligibility/Readiness, GN future work, schema2/Neon/lease and production rollback gates. ยังไม่สร้างเวอร์ชันใหม่หรือแก้ระบบใช้งานจริง.
