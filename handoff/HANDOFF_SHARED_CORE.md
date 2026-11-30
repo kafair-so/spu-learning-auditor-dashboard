@@ -108,6 +108,10 @@ LL 0.3.31 local candidate adds Google Drive visible inventory document evidence,
 
 0.3.31 user report: correct teaching-material classification, unresolved folder inventory sessions 2/3. 0.3.32 expands semantic DOM list recognition/nested ID handling, supports structured metadata name-only evidence without inventing URL, and exposes specific per-attempt failure reasons. Confirmed source failure vs local uncertainty contract unchanged. Targeted 19/19, full 67/68 (Chromium profile cleanup error), 103 syntax checks. Live Drive/Moodle and exact root cause remain unverified. Other tracks unchanged; no parity claim. See HANDOFF_LL.md for hash and rollback.
 
+## LL 0.3.33 confirmed empty state — 30 November 2026
+
+OWNER confirms LL 0.3.32 populated folders scan normally; sessions 12/13 are actually empty. LL 0.3.33 recognizes definitive rendered empty prompt in TH/EN and separates stale aria-busy from visible progress. Verified no eligible documents -> fail; unknown/loading/network remains retry/review. Positive file reader unchanged. Folder tests 23/23, combined regression 72/73 across runs (Chromium timeout), syntax 103/103. Live acceptance of 0.3.33 pending. Backport only after acceptance; other tracks unchanged. See LL Handoff.
+
 ## Change log
 
 - **2026-11-25 — QA track:** บันทึก QA เป็นสายที่ 5 ใน Shared Core และขยาย Parity Matrix; การพัฒนาและ testing ยังเป็น `planned` ไม่มีการแก้ Scanner/QA Production.
