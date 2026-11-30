@@ -77,6 +77,10 @@ Supersedes 0.3.31 as the latest locally packaged LL trial. Expanded Drive folder
 
 Owner confirmed 0.3.32 reads populated folders, but sessions 12/13 empty incorrectly remained pending. 0.3.33 targets definitive empty-state recognition, no scoring/video changes. Folder tests 23/23; combined 72/73 across runs, Chromium timeout. Live rescan pending, no deployment. See [HANDOFF_LL.md](HANDOFF_LL.md).
 
+## Latest LL local candidate — 0.3.34 (30 November 2026)
+
+Full-course folder empty-state follow-up to 0.3.33; normal course scan supported, optional direct probe only. Targeted 30/30, full 75/76, syntax 103/103; live acceptance pending. See [HANDOFF_LL.md](HANDOFF_LL.md). No deployment.
+
 ## Change log
 
 - **2026-11-25 — Independent QA Auditor track (design only):** เพิ่ม [HANDOFF_QA.md](HANDOFF_QA.md) เป็นสายพัฒนาที่ 5 ของ Extension. อ้าง Course QA integration `0.13.34`, current target GR/GS 2569/1, separation of Raw/Eligibility/Readiness, GN future work, schema2/Neon/lease and production rollback gates. ยังไม่สร้างเวอร์ชันใหม่หรือแก้ระบบใช้งานจริง.
