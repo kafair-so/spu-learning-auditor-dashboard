@@ -98,6 +98,12 @@
 - ห้ามเอา `spu-course-catalog-2569.json`, Supabase/Google Sheets sync หรือ Dashboard origin เข้า QA; QA Backend Neon เป็นเจ้าของ `source + course ID + term + credits + rubric + target generation + lease`, schema2 allowlist และ privacy.
 - ประเด็นที่ต้องให้ OWNER ตัดสินก่อน code: Audit Eligibility จาก raw master vs QA `effective_visible` ที่ใช้อยู่, GN rubric, ผล published เก่าและ multi-term readiness.
 
+## Cloud folder evidence contract — 30 November 2026
+
+Owner-approved semantics: confirmed destination restriction, missing/deleted source or proven source corruption -> fail for that evidence; local connection, timeout, processing or extension/session prerequisite -> retry, then needs_review if not attributable. Do not equate unreadable with missing. A separate valid item can satisfy the component according to each track's rubric.
+
+LL 0.3.31 local candidate adds Google Drive visible inventory document evidence, contextual URL promotion, duplicate/shared-folder session safeguards, TH/EN reasons and three-attempt fresh-tab/longer-wait/foreground retry. 13/13 new tests; full suite 62/63 with Chromium timeout. Not authenticated/browser verified; only visible metadata, not all child contents/permissions. OneDrive/SharePoint/nested folder and all-destination taxonomy rollout pending. See HANDOFF_LL.md for actual artifact hash and acceptance. DB/LC/DL/QA untouched; evaluate backport without importing LL scoring. Do not mark parity verified.
+
 ## Change log
 
 - **2026-11-25 — QA track:** บันทึก QA เป็นสายที่ 5 ใน Shared Core และขยาย Parity Matrix; การพัฒนาและ testing ยังเป็น `planned` ไม่มีการแก้ Scanner/QA Production.
