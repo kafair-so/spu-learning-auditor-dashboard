@@ -65,6 +65,10 @@
 - **ข้อจำกัดที่พบในต้นฉบับ:** ระหว่างปลาย §27 ถึงต้น §49 มีข้อความ `…22531 tokens truncated…` ฝังในไฟล์เดิม จึงไม่สามารถถือว่าประวัติ §28–46 สมบูรณ์ได้จาก Archive ฉบับนี้; ให้กู้จาก Git history ถ้าจำเป็น **ห้ามเติมขึ้นเอง**. §57 ไม่ปรากฏเป็นหัวข้อระดับ `##` ในเนื้อหาที่อ่านได้
 - Migration นี้สร้างเอกสารจัดหมวดและข้อกำหนดการทำงานเท่านั้น **ไม่เปลี่ยน Extension, score, API, database, queue หรือข้อมูล Google Sheets**
 
+## Latest LL local candidate (30 November 2026)
+
+LL **0.3.31** built from verified 0.3.30 full archive. Google Drive folder evidence and source-vs-local retry/failure semantics, without rubric changes. Full suite 62/63 (Chromium timeout); actual authenticated browser acceptance pending. Full ZIP delivered locally; not a GitHub Release. See [HANDOFF_LL.md](HANDOFF_LL.md) for SHA-256, scope and rollback; other tracks unchanged.
+
 ## Change log
 
 - **2026-11-25 — Independent QA Auditor track (design only):** เพิ่ม [HANDOFF_QA.md](HANDOFF_QA.md) เป็นสายพัฒนาที่ 5 ของ Extension. อ้าง Course QA integration `0.13.34`, current target GR/GS 2569/1, separation of Raw/Eligibility/Readiness, GN future work, schema2/Neon/lease and production rollback gates. ยังไม่สร้างเวอร์ชันใหม่หรือแก้ระบบใช้งานจริง.
