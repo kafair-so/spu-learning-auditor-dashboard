@@ -98,3 +98,8 @@ Fully Online Pre/Post presence-only exception; no count inspection or manual cou
 - **2026-11-24 — Handoff separation:** ตั้ง Shared Core + Web Platform + DB/LC/LL/DL + Index; สำรอง Archive เป็น Blob เดิม; เก็บ entrypoint เดิม; ระบุ parity ที่ยังต้องตรวจแทนการอ้างว่ารองรับเท่ากันแล้ว
 
 - **2026-11-24 — Handoff folder organization:** ย้าย INDEX, Shared Core, Web Platform, DB/LC/LL/DL และ Master Archive เข้า `handoff/` (รวม 8 ไฟล์); รักษา Archive Blob SHA `d8b63cd96eec9434aeb8100504f569f0e294ac5e`, รักษาเอกสารประวัติเดิมที่ root และเพิ่ม root INDEX redirect เพื่อรองรับลิงก์เก่า. แก้ README และ relative links ครบ; เป็น documentation-only ไม่เปลี่ยนตัวตรวจหรือคะแนน.
+
+
+## Latest LL local candidate — 0.3.38 (1 December 2026)
+
+Full package built from the 0.3.37 archive; SHA-256 `DFB2B09D8DB0C3B30699FF17602538CA0AA0F4153A3DBA6CFDC4C0BEF4940613`, 160 entries, 9,625,657 bytes, ZIP CRC and manifest verified. Full automated suite 95 passed / 0 failed / 1 skipped; 50/50 targeted; 108 syntax checks; manifest 6/6. No authenticated live Drive/Moodle scan or saved-PDF visual acceptance was available, so ECI11167 sessions 10/12/13 remain open live acceptance; fixture coverage is not a live-success claim. Local package only, no release/deploy. See HANDOFF_LL.md and HANDOFF_SHARED_CORE.md.
