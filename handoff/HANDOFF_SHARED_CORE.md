@@ -127,3 +127,8 @@ OWNER confirms 0.3.34 regression: populated session 10 unresolved and empty 12/1
 - 2026-11-24 — เพิ่มข้อมูลปฏิบัติจาก Archive: policy/เวอร์ชันที่มีหลักฐาน, test/ZIP/checksum, regression guard และข้อห้ามข้าม track; Source-grounded enrichment commit `2200787f6e2d`. สถานะดังกล่าวเป็น historical baseline ไม่ได้ยืนยัน runtime วันนี้
 
 - 2026-11-24 — สร้างมาตรฐาน Shared Core และ Parity baseline; ยังไม่แก้/รวม Source Code หรือเปลี่ยนผลตรวจ
+
+
+## LL 0.3.38 folder diagnostics and report surfaces — 1 December 2026
+
+Local LL candidate based on the 0.3.37 full archive. It recognizes the exact Google Drive English empty prompt, gives explicit destination failure banners precedence over stale virtual rows, preserves per-poll/per-attempt diagnostics in the internal report, removes the duplicated session status badge from the detail heading, and gives status cards neutral theme surfaces with theme-aware links. Automated evidence: full suite 95 passed / 0 failed / 1 skipped (Chromium DOM fixture unavailable); targeted suite 50/50; 108 syntax checks; manifest references 6/6; configured text/link contrast exceeds 4.5:1 in both themes. Session 10/12/13 and error cases were simulated in fixtures; authenticated live Drive/Moodle and saved-PDF acceptance remain pending. LL-only; no parity claim or other-track adoption. No deployment. See HANDOFF_LL.md for artifact SHA, scope, limitations and rollback.
