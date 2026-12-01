@@ -103,3 +103,8 @@ Fully Online Pre/Post presence-only exception; no count inspection or manual cou
 ## Latest LL local candidate — 0.3.38 (1 December 2026)
 
 Full package built from the 0.3.37 archive; SHA-256 `DFB2B09D8DB0C3B30699FF17602538CA0AA0F4153A3DBA6CFDC4C0BEF4940613`, 160 entries, 9,625,657 bytes, ZIP CRC and manifest verified. Full automated suite 95 passed / 0 failed / 1 skipped; 50/50 targeted; 108 syntax checks; manifest 6/6. No authenticated live Drive/Moodle scan or saved-PDF visual acceptance was available, so ECI11167 sessions 10/12/13 remain open live acceptance; fixture coverage is not a live-success claim. Local package only, no release/deploy. See HANDOFF_LL.md and HANDOFF_SHARED_CORE.md.
+
+
+## Latest LL local candidate — 0.3.39 (1 December 2026)
+
+Follow-up to owner-reported 0.3.38 session 12 teaching materials remaining Needs review. Source and supplied diagnostics show a possible control-ID veto in the empty-state reader, while the live Drive DOM observation was absent from the export; actual root cause remains unconfirmed. The 0.3.39 package uses two matching empty observations and separate retained folder diagnostics. ZIP SHA-256 `87F081BFF4F8FB65CD341A1717AE5B79FBB0DF6A77CFFCAF120588C94AFBB115`, 161 entries, 9,627,995 bytes; full suite 97 passed / 0 failed / 1 skipped, focused 14/14, syntax 108, manifest references 6/6. Authenticated whole-course sessions 10/12/13 and saved-PDF visual acceptance remain open. Local package only; no release/deploy. See HANDOFF_LL.md and HANDOFF_SHARED_CORE.md.
