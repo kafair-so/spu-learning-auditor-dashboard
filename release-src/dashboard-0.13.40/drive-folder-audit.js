@@ -1,4 +1,4 @@
-import {driveFolderId,driveFileId,folderIntent,rowType,readDriveInventoryPage,mergeFolderPages,expandFolderRows,deduplicateFolderEvidence} from "./drive-folder-content.js";
+import {driveFolderId,driveFileId,folderIntent,rowType,readDriveInventoryPage,mergeFolderPages,expandFolderRows,explicitSession,leadingSession,scopeFolderRows,classifyFolderRow} from "./drive-folder-content.js";
 
 const cancelled=e=>e?.name==="AuditCancelled";
 export async function inspectDriveInventory(url,io){
@@ -58,7 +58,7 @@ export async function inspectDriveInventory(url,io){
 export async function walkDriveInventory(rootUrl,io,pageCache=new Map()){
   const visited=new Set(),rows=[],events=[];
   let complete=true,rootStatus="complete",reason="inventory_complete";
-  async function visit(url,path,depth){
+  async function visit(url,path,depth,pathIds=[]){
     await io.check();
     const id=driveFolderId(url);
     if(!id||visited.has(id)||depth>3||visited.size>=50||rows.length>=1500){
@@ -74,9 +74,9 @@ export async function walkDriveInventory(rootUrl,io,pageCache=new Map()){
       if(rows.length>=1500){complete=false;break;}
       if(rowType(row)==="folder"){
         const child=driveFolderId(row.href)===row.id?row.href:"https://drive.google.com/drive/folders/"+row.id;
-        await visit(child,[...path,row.name],depth+1);
+        await visit(child,[...path,row.name],depth+1,[...pathIds,row.id]);
       }else if(rowType(row)==="shortcut"){complete=false;}
-      else rows.push({...row,path});
+      else rows.push({...row,path,pathIds});
     }
   }
   await visit(rootUrl,[],0);
@@ -108,12 +108,13 @@ export function applyFolderMedia(item,media,clock){
   }
   return item;
 }
-export async function expandCourseDriveFolders(activities,{io,readMedia,runBounded,clock,onProgress=async()=>{}}){
+export async function expandCourseDriveFolders(activities,{io,readMedia,runBounded,clock,course,weekSlots=new Map(),onProgress=async()=>{}}){
   const parents=activities.filter(a=>a.kind==="drive_folder"),pageCache=new Map(),rootCache=new Map(),sessions=new Map(),children=[];
   for(const parent of parents){
     if(!sessions.has(parent.folderRootId))sessions.set(parent.folderRootId,new Set());
     if(parent.auditSession)sessions.get(parent.folderRootId).add(parent.auditSession);
   }
+  const organization=[];
   for(const parent of parents){
     await io.check();
     let inventory=rootCache.get(parent.folderRootId);
@@ -122,19 +123,55 @@ export async function expandCourseDriveFolders(activities,{io,readMedia,runBound
       inventory=await walkDriveInventory(parent.externalUrl,io,pageCache);
       rootCache.set(parent.folderRootId,inventory);
     }
-    const expanded=parent.auditSession?expandFolderRows(parent,inventory,[...sessions.get(parent.folderRootId)]):{items:[],pending:parent.folderRoles||[]};
+    const linked=[...sessions.get(parent.folderRootId)];
+    const scope=scopeFolderRows(inventory,course&&{...course,folderTitle:parent.title,requireExplicit:linked.length>1});
+    const scoped=scope.inventory;
+    const mediaRows=scoped.rows.filter(row=>["video","audio"].includes(rowType(row))&&["video","video_candidate","podcast"].includes(classifyFolderRow(row,parent.folderRoles||[]).kind));
+    const sequence=[...new Set(mediaRows.map(row=>leadingSession(row.name)).filter(Boolean))].sort((a,b)=>a-b);
+    const coherent=sequence.length>=2&&sequence[0]===1&&sequence.every((n,i)=>n===i+1)
+      &&!mediaRows.some(row=>/^(?:[A-Z]{2,8}\d{3,8}[\s_-]+)?00(?=[\s_.-]|$)/i.test(row.name))
+      &&mediaRows.every(row=>{const explicit=explicitSession(row,false),number=leadingSession(row.name);return explicit!==-1&&(explicit===null||number===null||number===explicit);});
+    const explicitWeeks=[...new Set(scoped.rows.map(row=>explicitSession(row,false)).filter(n=>n>0))];
+    const courseMatchedSequence=coherent&&mediaRows.some(row=>["course_match","course_inherited"].includes(row.courseReason));
+    const multipleWeeksInTitle=/(?:week|session|ครั้งที่|สัปดาห์ที่)\s*0?\d+\s*[-–—~ถึง]+\s*0?\d+/i.test(parent.title||"");
+    const dedicatedLabel=/(?:week|session|lecture|ครั้งที่|สัปดาห์ที่)\s*0?(?:1[0-5]|[1-9])(?!\d)/i.test(parent.title||"")&&!multipleWeeksInTitle;
+    const shared=linked.length>1||explicitWeeks.length>1||(!linked.length&&explicitWeeks.length>0)||multipleWeeksInTitle
+      ||!dedicatedLabel&&courseMatchedSequence&&(scope.multipleCourses||mediaRows.some(row=>row.path?.length)||sequence.length>=4)&&sequence.length>=3;
+    const targets=shared?[...new Set([...linked,...explicitWeeks,...(coherent?sequence:[])])]:linked;
+    const decisions=new Map(scope.decisions.map(decision=>[decision.fileId,decision]));
+    const pending=new Set(inventory.complete?[]:parent.folderRoles||[]);
+    for(const decision of scope.decisions)if(["course_unknown","course_conflict"].includes(decision.reason)){
+      const row=inventory.rows.find(r=>r.id===decision.fileId);
+      const c=classifyFolderRow(row,parent.folderRoles||[]);
+      for(const role of [...c.pending,c.role].filter(Boolean))pending.add(role);
+    }
+    for(const n of targets){
+      const slot=n===parent.auditSession?parent:weekSlots.get(n);
+      if(!slot)continue;
+      const expanded=expandFolderRows({...parent,section:slot.section,sectionId:slot.sectionId,sectionIndex:slot.sectionIndex,auditSession:n},scoped,shared?[1,2]:[],{useLeading:shared&&coherent,explicitOnly:shared&&!coherent});
+      for(const item of expanded.items){
+        const decision=decisions.get(item.folderFileId);
+        if(decision){decision.session=n;decision.sessionReason=item.folderSessionReason;}
+        children.push(item);
+      }
+      for(const role of expanded.pending)pending.add(role);
+    }
     parent.folderStatus=inventory.status;parent.folderReason=inventory.reason;
-    parent.folderPendingRoles=expanded.pending;parent.folderEvents=inventory.events;
+    parent.folderPendingRoles=[...pending];parent.folderEvents=inventory.events;
     parent.folderFileCount=inventory.rows.length;
     parent.accessNote=inventory.status==="empty"?"เปิดโฟลเดอร์ได้ แต่ไม่มีไฟล์":inventory.status==="failed"?"เปิดปลายทางไม่ได้: "+inventory.reason:"พบไฟล์ "+inventory.rows.length+" รายการ"+(inventory.complete?"":" · ยังตรวจรายการไม่ครบ");
-    children.push(...expanded.items);
+    if(!organization.some(entry=>entry.rootId===parent.folderRootId)){
+      for(const entry of scope.decisions)if(!entry.session&&["course_match","course_inherited","lms_course_context"].includes(entry.reason))entry.sessionReason="session_unverified";
+      organization.push({rootId:parent.folderRootId,url:parent.externalUrl,title:parent.title,linkedSessions:linked,shared,multipleCourses:scope.multipleCourses,status:inventory.status,reason:inventory.reason,files:scope.decisions});
+    }
   }
+  const uniqueChildren=[...new Map(children.map(item=>[item.auditSession+":"+item.folderFileId+":"+item.kind,item])).values()];
   const observed=new Map(),inFlight=new Map();
   for(const a of activities){
     const id=driveFileId(a.externalUrl||a.href);
     if(id&&a.durationSeconds&&a.source!=="title-declared-duration"&&a.mediaStatus==="duration_read"&&a.kind==="video")observed.set("video:"+id,a);
   }
-  await runBounded(children.filter(a=>["video","video_candidate","podcast"].includes(a.kind)),async(a)=>{
+  await runBounded(uniqueChildren.filter(a=>["video","video_candidate","podcast"].includes(a.kind)),async(a)=>{
     await io.check();
     const podcast=a.kind==="podcast",key=(podcast?"podcast":"video")+":"+a.folderFileId;
     try{
@@ -151,5 +188,6 @@ export async function expandCourseDriveFolders(activities,{io,readMedia,runBound
       a.durationSeconds=null;a.mediaStatus="duration_pending";a.accessNote="ระบบตรวจอ่านระยะเวลาไฟล์ไม่ได้หลังตรวจซ้ำ";
     }
   },{concurrency:2,deadline:Number.POSITIVE_INFINITY});
-  return children;
+  uniqueChildren.organization=organization;
+  return uniqueChildren;
 }

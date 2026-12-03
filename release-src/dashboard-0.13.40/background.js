@@ -21,7 +21,7 @@ import { isLmsHost, learningPlatformName, isClearlyEmptyCourseCoverage } from ".
 import { filePreviewIssueFromEvidence } from "./file-preview.js";
 import { applyInstructorDecision, normalizeInstructorDecision, resolveInstructorDecision } from "./instructor-review.js";
 import {assertCanCreateReport,ensureReportStoreMigrated,loadStoredReport,saveStoredReport,updateStorageHealth} from "./report-store.js";
-import {buildDashboardRecord} from "./dashboard-export.js";
+import {buildDashboardRecord,criteria12569Decision} from "./dashboard-export.js";
 import {moodleQuizTolerance} from "./semester-policy.js";
 import {CENTRAL_WORKER_STATE_KEY,emptyCentralResult,failedCentralResult,normalizeCentralJob} from "./central-worker-contract.js";
 import {deduplicateAuditQueue} from "./queue-dedup.js";
@@ -2500,7 +2500,15 @@ async function auditCourse(payload) {
     item.outOfRange = !item.auditSession && excludedSections.has(sectionKey(item));
     item.mappingIssue = !item.auditSession ? topology.diagnostics.find((entry) => entry.section === item.section)?.reason || "ยังไม่มีหลักฐานพอจะระบุครั้งเรียน" : null;
   }
+  let courseOrganization=[];
   if(legacyEvidenceRetry){
+    const weekSlots=new Map();
+    for(const source of [...(payload.coverage?.sectionBoxes||[]),...activities]){
+      const n=canonicalWeek(source,weekMapping);
+      if(n&&!weekSlots.has(n))weekSlots.set(n,source);
+    }
+    const courseCode=String(payload.courseProfile||"").match(/^691GR-([A-Z]{2,8}\d{3,8})(?!\d)/i)?.[1];
+    const courseName=payload.courseTitle?.replace(/^.*?\b[A-Z]{2,8}\d{3,8}\b\s*[-:–]?\s*/i,"").replace(/\s*\([^)]*\)\s*$/,"");
     const io={
       permission:()=>withDeadline(()=>chrome.permissions.contains({origins:["https://drive.google.com/*"]}),3000,"ตรวจสิทธิ์ Drive").catch(()=>false),
       check:()=>throwIfCancelled(payload.runId),
@@ -2515,7 +2523,8 @@ async function auditCourse(payload) {
         return entry?.result;
       }
     };
-    const children=await expandCourseDriveFolders(activities,{io,readMedia:url=>readMediaShared(url,Date.now()+150000,null),runBounded,clock,onProgress:parent=>chrome.storage.local.set({auditProgress:{current:completed,total:linkedActivities.length,label:"กำลังตรวจไฟล์ภายในโฟลเดอร์: "+parent.title}})});
+    const children=await expandCourseDriveFolders(activities,{io,readMedia:url=>readMediaShared(url,Date.now()+150000,null),runBounded,clock,weekSlots,course:{code:courseCode,title:courseName},onProgress:parent=>chrome.storage.local.set({auditProgress:{current:completed,total:linkedActivities.length,label:"กำลังตรวจไฟล์ภายในโฟลเดอร์: "+parent.title}})});
+    courseOrganization=children.organization;
     activities.push(...children);
     applyPodcastReviews(children,podcastReviews[payload.courseUrl]||{});
   }
@@ -2535,12 +2544,36 @@ async function auditCourse(payload) {
   if(legacyEvidenceRetry)deduplicateFolderEvidence(activities);
   const { mediaReviews = {} } = await chrome.storage.local.get("mediaReviews");
   applyMediaReviews(activities, mediaReviews[payload.courseUrl] || {});
+  if(legacyEvidenceRetry)deduplicateFolderEvidence(activities);
   const excludedOutOfRangeActivityCount = activities.filter((item) => item.kind !== "forum" && item.outOfRange).length;
   const unmappedNonForumActivityCount = activities.filter((item) => item.kind !== "forum" && !item.auditSession && !item.outOfRange).length;
   const mappedNonForumActivityCount = activities.filter((item) => item.kind !== "forum" && canonicalWeek(item, weekMapping)).length;
   for (const item of activities) {
     if (!/\/mod\/quiz\/view\.php/i.test(item.href || "")) continue;
     item.currentSemesterQuiz = moodleQuizTolerance({...item, courseProfile:payload.courseProfile || "",legacyFullQuizTolerance:legacyEvidenceRetry});
+  }
+  if(legacyEvidenceRetry){
+    const quizzes=new Map();
+    for(const item of activities){
+      if(!item.currentSemesterQuiz?.eligible||item.countingEligible===false||item.reviewExcluded)continue;
+      const url=new URL(item.href,payload.courseUrl);
+      const id=url.searchParams.get("id");
+      if(!id)continue;
+      const key=url.origin+":"+id;
+      if(!quizzes.has(key))quizzes.set(key,[]);
+      quizzes.get(key).push(item);
+    }
+    for(const rows of quizzes.values()){
+      if(rows.length<2)continue;
+      const roles=[...new Set(rows.map(item=>item.currentSemesterQuiz.role))];
+      const uses=new Set(rows.map(item=>item.auditSession+":"+item.currentSemesterQuiz.role));
+      if(uses.size===1){for(const item of rows.slice(1))item.countingEligible=false;}
+      else for(const item of rows){
+        item.quizRoleConflict=true;
+        item.quizConflictRoles=roles;
+        item.currentSemesterQuiz={...item.currentSemesterQuiz,conflict:true,eligible:false};
+      }
+    }
   }
   const grouped = groupedByWeek(activities, weekMapping);
   // Always emit the full 15-session rubric. A completely missing session must
@@ -2595,7 +2628,7 @@ async function auditCourse(payload) {
     id: crypto.randomUUID(), runId: payload.runId, createdAt: new Date().toISOString(), courseTitle: payload.courseTitle, courseUrl: payload.courseUrl,
     platform: payload.platform || learningPlatformName(payload.courseUrl),
     courseType: payload.courseType, gnTrack, courseTrackSource:detectedTrack ? "course_name" : "queue_fallback", credits: payload.credits, rubric: `${payload.courseType}-0.5`, extensionVersion: chrome.runtime.getManifest().version,
-    rule, activities, weeks, score, coverage, mediaCoverage, mandatoryCoverage, instructorEvidence:payload.instructorEvidence || null, legacyQuizScope:legacyEvidenceRetry, criteriaRevision:legacyEvidenceRetry?"legacy_12569_rev2":undefined,
+    rule, activities, weeks, score, coverage, courseOrganization, mediaCoverage, mandatoryCoverage, instructorEvidence:payload.instructorEvidence || null, legacyQuizScope:legacyEvidenceRetry, criteriaRevision:legacyEvidenceRetry?"legacy_12569_rev2":undefined,
     timing: {
       structureScanMs,
       linkInspectionMs,
@@ -2735,7 +2768,7 @@ async function scanQueuedCourse(courseUrl, runId, course = {}) {
     if (!scan?.ok) throw new Error("เปิดหน้ารายวิชาได้ แต่ตัวอ่านโครงสร้างยังไม่พร้อม");
     if (scan.coverage?.structurallyComplete === false && !scan.emptyCourse) throw new Error("อ่านโครงสร้างรายวิชายังไม่ครบ");
     const structureScanMs = Date.now() - startedAt;
-    const grContext = course.courseType === "GR" && course.criteriaMode === "legacy_12569" && course.semesterCode === "1/2569";
+    const grContext = course.courseType === "GR" && (course.criteriaMode === "legacy_12569" && course.semesterCode === "1/2569" || /^691GR-/i.test(String(course.courseProfile||"")));
     const instructor = scan.emptyCourse ? {evidence:scan.instructorEvidence || null,status:"not_needed",elapsedMs:0} : grContext ? await scanGrInstructorContext(tab.id, courseUrl, runId, scan.instructorEvidence, course.instructors || "") : await scanDeferredInstructorEvidence(tab.id, courseUrl, runId, scan.instructorEvidence, course.instructors || "");
     const ocr = scan.emptyCourse ? {activities:[],status:"not_needed",elapsedMs:0} : await scanDeferredCourseOcr(tab.id, courseUrl, runId);
     return {
@@ -2890,7 +2923,14 @@ async function runAuditQueue() {
     await chrome.storage.local.set({ auditQueue: [...auditQueue], auditQueueControl:{paused:false,stopped:false,activeRunId:runId}, auditProgress:{current:0,total:0,label:"กำลังอ่านโครงสร้าง: " + job.courseUrl,updatedAt:Date.now()} });
     try {
       await assertCanCreateReport();
-      const scan = await scanQueuedCourse(job.courseUrl, runId, job);
+      let auditJob=job;
+      if(job.courseType==="GR"&&!job.courseProfile){
+        const catalog=await fetch(chrome.runtime.getURL("spu-course-catalog-2569.json")).then(r=>r.json()).catch(()=>[]);
+        const id=new URL(job.courseUrl).searchParams.get("id");
+        const match=catalog.find(item=>item.courseType==="GR"&&/^691GR-/i.test(item.courseProfile)&&new URL(item.courseUrl).origin===new URL(job.courseUrl).origin&&new URL(item.courseUrl).searchParams.get("id")===id);
+        if(match)auditJob={...job,instructors:match.instructors,credits:match.credits,courseProfile:match.courseProfile};
+      }
+      const scan = await scanQueuedCourse(job.courseUrl, runId, auditJob);
       if (scan.emptyCourse) {
         job.status = "empty";
         job.reportId = null;
@@ -2903,7 +2943,7 @@ async function runAuditQueue() {
           sectionCount:scan.coverage?.courseSectionCount || 0
         });
       } else {
-        const report = await auditCourse({ ...scan, courseType:job.courseType, gnTrack:job.gnTrack, credits:job.credits, courseProfile:job.courseProfile, criteriaMode:job.criteriaMode, semesterCode:job.semesterCode, runId, timing:{structureScanMs:scan.timing?.structureScanMs || 0,auditStartedAt:job.startedAt} });
+        const report = await auditCourse({ ...scan, courseType:job.courseType, gnTrack:job.gnTrack, credits:auditJob.credits, courseProfile:auditJob.courseProfile, criteriaMode:auditJob.criteriaMode, semesterCode:auditJob.semesterCode, runId, timing:{structureScanMs:scan.timing?.structureScanMs || 0,auditStartedAt:job.startedAt} });
         report.timing.queueElapsedMs = Date.now() - job.attemptStartedAt;
         report.timing.previousQueueElapsedMs = job.elapsedMs;
         report.timing.queueStartedAt = job.createdAt || job.startedAt;
@@ -3093,6 +3133,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         applyPodcastReviews(report.activities,podcastReviews[report.courseUrl]);
         applyMediaReviews(report.activities,mediaReviews[report.courseUrl]);
+        if(report.legacyQuizScope)deduplicateFolderEvidence(report.activities);
         recalculatePodcastReport(report);
         delete report.finalResult;
         const compact = {...report,activities:report.activities.map(({html,...item})=>item)};
@@ -3111,7 +3152,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const manual = stored.manualChecklist?.[report.courseUrl] || {};
         const manualCount = ["student_meetings","video_quality","media_placement","submission_policy","backup"].filter(key=>manual[key]).length;
         report.score = preliminaryScore(report.weeks,report.coverage,report.courseType,report.mandatoryCoverage);
-        const passed = report.courseType === "GN" ? report.mediaCoverage?.status === "pass" && report.weeks.every((w,i)=>w.checklist.filter((x,j)=>i===0 ? j!==2 && j!==3 : j!==2 && j!==3).every(x=>["pass","pass_tolerance","not_applicable"].includes(x.status))) : report.mandatoryCoverage?.status === "pass" && report.score.automatic + manualCount >= RULES[report.courseType].passScore;
+        const passed = report.legacyQuizScope ? criteria12569Decision(report).criteriaScorecard.status==="pass" : report.courseType === "GN" ? report.mediaCoverage?.status === "pass" && report.weeks.every((w,i)=>w.checklist.filter((x,j)=>i===0 ? j!==2 && j!==3 : j!==2 && j!==3).every(x=>["pass","pass_tolerance","not_applicable"].includes(x.status))) : report.mandatoryCoverage?.status === "pass" && report.score.automatic + manualCount >= RULES[report.courseType].passScore;
         report.finalResult = {status:passed ? "pass" : "fail",confirmedAt:new Date().toISOString(),reviewState:JSON.stringify({instructor,manual})};
         sendResponse({ok:true,report:await saveReportUnlocked(report,{promoteLatest:false})});
       }
@@ -3133,6 +3174,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         row.reason = chosen === 0 ? "ผู้ตรวจยืนยันว่าไม่นับเป็นครั้งเรียน" : `ผู้ตรวจยืนยันเป็นครั้งที่ ${chosen}`;
       }
       for (const item of report.activities || []) {
+        if(item.folderFileId&&["shared_numbering","explicit_session"].includes(item.folderSessionReason))continue;
         const key = sectionKey(item);
         if (!(key in mappings)) continue;
         const chosen = Number(mappings[key]);

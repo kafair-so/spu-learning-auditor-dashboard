@@ -155,3 +155,7 @@ Owner print preview showed Fully Online Session 12 split across A4 pages. LL-onl
 ## LL 0.3.43 print-only table and regression correction — 1 December 2026
 
 Owner evidence confirms LL 0.3.42's expanded-disclosure and whole-session print rules produced blank pages/giant borders. The owner supplied a nine-page 0.3.20 Legacy PDF for visual reference only. LL 0.3.43 uses a separate print-only four-column table while reading the current Fully Online model, activity details, statuses, coverage counts and manual decisions. The on-screen DB report, rubrics and all shared inspectors stay unchanged. Representative Chrome A4 TH/EN fixtures rendered six pages each without blank pages, including a 15-video-per-session stress case; current fail and clickable single evidence links survive. Full suite 106 passed / 0 failed / 1 skipped; syntax 112/112. Owner's real saved PDF acceptance is still open. No production deploy. See HANDOFF_LL.md for full ZIP hash and rollback to 0.3.41 rather than regressed 0.3.42.
+
+## DL 0.13.40 local trial compatibility
+
+Course and session attribution for Drive evidence, assessment aliases, instructor banner OCR and organization reporting are implemented in the DL trial overlay. Promotion to another track requires its own scope and regression verification. See [DL Handoff](HANDOFF_DL.md).

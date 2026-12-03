@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SPU Learning Auditor — DL 0.13.40 Trial (Local only)",
   "version": "0.13.40",
-  "description": "ตรวจรายวิชาและส่งผลเข้าสู่ SPU Learning Auditor Dashboard ผ่าน Supabase พร้อมหลักฐาน PDF สื่อ และลิงก์เสีย",
+  "description": "DL 1/2569 GR trial. Runs locally and saves evidence in the browser.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

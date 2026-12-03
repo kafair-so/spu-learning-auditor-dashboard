@@ -44,7 +44,7 @@ export function explicitSession(row={},numberedNames=true){
   const names=[...(row.path||[]),String(row.name||"")], matches=[];
   for(const name of names){
     const s=String(name).normalize("NFKC");
-    const explicit=[...s.matchAll(/(?:\b(?:week|session)\s*|ครั้งที่\s*|สัปดาห์ที่\s*|สัปดาห์\s*)(1[0-5]|[1-9])(?!\d)/gi)];
+    const explicit=[...s.matchAll(/(?:\b(?:week|session|lecture)\s*|ครั้งที่\s*|สัปดาห์ที่\s*|สัปดาห์\s*)(1[0-5]|0?[1-9])(?!\d)/gi)];
     for(const m of explicit)matches.push(Number(m[1]));
     // A child numbered 10.1 or COURSECODE 10.1 supplies a session hint
     // only when it has the explicit episode-number format, not a date.
@@ -75,13 +75,56 @@ export function classifyFolderRow(row,parentRoles){
   if(video.test(t)||parentRoles.includes("video"))return {kind:"video",role:"video",pending:[]};
   return {kind:"video_candidate",role:"video",pending:["video"]};
 }
-export function expandFolderRows(parent,inventory,sharedSessions=[]){
+export function leadingSession(name=""){
+  const match=String(name).normalize("NFKC").match(/^(?:[A-Z]{2,8}\d{3,8}[\s_-]+)?(0?[1-9]|1[0-5])(?:\.\d{1,2}(?=[\s_.-]|$))?(?=[\s_-]|\.[a-z]|$)/i);
+  return match ? Number(match[1]) : null;
+}
+
+const courseCodes=text=>[...new Set((String(text).toUpperCase().match(/\b[A-Z]{2,8}\d{3,8}\b/g)||[]))];
+const normalizedTitle=text=>String(text||"").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu," ").trim();
+
+export function scopeFolderRows(inventory, course){
+  if(!course?.code)return {inventory,decisions:[],multipleCourses:false};
+  const code=course.code.toUpperCase();
+  const title=normalizedTitle(course.title);
+  const codesFor=value=>{
+    const codes=courseCodes(value);
+    if(title.length>=8&&(" "+normalizedTitle(value)+" ").includes(" "+title+" "))codes.push(code);
+    return [...new Set(codes)];
+  };
+  const rows=inventory.rows||[], groups=new Map();
+  for(const row of rows){
+    const group=row.pathIds?.at(-1)||row.path?.join(" / ");
+    if(!group)continue;
+    if(!groups.has(group))groups.set(group,new Set());
+    for(const v of [...(row.path||[]),row.name].flatMap(codesFor))groups.get(group).add(v);
+  }
+  const rootCodes=codesFor(course.folderTitle);
+  const allCodes=new Set([...rootCodes,...rows.flatMap(row=>[...(row.path||[]),row.name].flatMap(codesFor))]);
+  const decisions=[], accepted=[];
+  for(const row of rows){
+    const group=row.pathIds?.at(-1)||row.path?.join(" / ");
+    const direct=[...new Set([...rootCodes,...[...(row.path||[]),row.name].flatMap(codesFor)])];
+    const siblings=[...(groups.get(group)||[])];
+    const codes=direct.length?direct:siblings;
+    const branchComplete=inventory.complete;
+    const mixed=siblings.length>1||direct.length>1;
+    const reason=mixed?"course_conflict":codes.length===1&&codes[0]!==code?"other_course":direct.includes(code)?"course_match":siblings.includes(code)&&branchComplete?"course_inherited":!group&&!allCodes.size&&!course.requireExplicit?"lms_course_context":"course_unknown";
+    const decision={fileId:row.id,path:[...(row.path||[]),row.name].join(" / "),reason,codes};
+    decisions.push(decision);
+    if(["course_match","course_inherited","lms_course_context"].includes(reason))accepted.push({...row,courseReason:reason});
+  }
+  return {inventory:{...inventory,rows:accepted},decisions,multipleCourses:allCodes.size>1||[...allCodes].some(v=>v!==code)};
+}
+export function expandFolderRows(parent,inventory,sharedSessions=[],options={}){
   const roles=parent.folderRoles||folderIntent(parent),pending=new Set(inventory.complete?[]:roles),items=[];
   const expected=Number(parent.auditSession||0),shared=new Set(sharedSessions).size>1;
   for(const row of inventory.rows||[]){
     const c=classifyFolderRow(row,roles);
     if(c.kind==="excluded")continue;
-    const declared=explicitSession(row,shared);
+    const explicit=explicitSession(row,false);
+    const number=shared&&rowType(row)!=="document"?leadingSession(row.name):null;
+    const declared=explicit!==null ? (shared&&number!==null&&number!==explicit?-1:explicit) : shared ? (options.useLeading ? number : options.explicitOnly ? null : explicitSession(row,true)) : null;
     if(shared&&declared!==expected){
       if(declared===null||declared===-1)for(const x of c.pending.length?c.pending:[c.role].filter(Boolean))pending.add(x);
       continue;
@@ -96,29 +139,31 @@ export function expandFolderRows(parent,inventory,sharedSessions=[]){
     const url=driveFileId(href)===row.id?href:"https://drive.google.com/file/d/"+row.id+"/view";
     const fileType=rowType(row),isPdf=fileType==="document"&&(String(row.mime||"").toLowerCase()==="application/pdf"||!row.mime&&/\.pdf$/i.test(row.name));
     const groupContext=c.role==="plan"?"แผนการสอน":c.role==="materials"?"เอกสารประกอบการสอน":c.role==="video"?"วิดีโอบันทึกการสอนล่วงหน้า":c.role==="podcast"?"Podcast":"Live Record";
-    items.push({section:parent.section,sectionId:parent.sectionId,sectionIndex:parent.sectionIndex,auditSession:expected,title:row.name,text:row.name,groupContext,groupContextSource:"folder_inventory",kind:c.kind,href:url,externalUrl:url,linkStatus:c.kind==="recording"?"skipped_recording":"external",folderSource:parent.externalUrl,folderRootId:driveFolderId(parent.externalUrl),folderFileId:row.id,folderPath:(row.path||[]).join(" / "),folderRole:c.role,folderMime:row.mime||"",isPdf,fileVerification:c.kind==="file"?(isPdf?"pdf":"not_pdf"):undefined,resource:c.kind==="file"?{target:url,name:row.name,isPdf,fileVerification:isPdf?"pdf":"not_pdf",sourceType:"drive-folder-inventory"}:undefined,classification:{kind:c.kind,confidence:c.kind==="video_candidate"?"tentative":"verified",requiresReview:c.kind==="video_candidate",evidence:[{source:"Google Drive folder",value:"Structured file metadata and course placement"}]},countingEligible:c.kind!=="recording",accessNote:"พบไฟล์ภายใน Google Drive Folder"});
+    items.push({section:parent.section,sectionId:parent.sectionId,sectionIndex:parent.sectionIndex,auditSession:expected,title:row.name,text:row.name,groupContext,groupContextSource:"folder_inventory",kind:c.kind,href:url,externalUrl:url,linkStatus:c.kind==="recording"?"skipped_recording":"external",folderSource:parent.externalUrl,folderRootId:driveFolderId(parent.externalUrl),folderFileId:row.id,folderPath:(row.path||[]).join(" / "),folderRole:c.role,folderCourseReason:row.courseReason,folderSessionReason:explicit!==null?"explicit_session":shared?"shared_numbering":"lms_session",folderMime:row.mime||"",isPdf,fileVerification:c.kind==="file"?(isPdf?"pdf":"not_pdf"):undefined,resource:c.kind==="file"?{target:url,name:row.name,isPdf,fileVerification:isPdf?"pdf":"not_pdf",sourceType:"drive-folder-inventory"}:undefined,classification:{kind:c.kind,confidence:c.kind==="video_candidate"?"tentative":"verified",requiresReview:c.kind==="video_candidate",evidence:[{source:"Google Drive folder",value:"Structured file metadata and course placement"}]},countingEligible:c.kind!=="recording",accessNote:"พบไฟล์ภายใน Google Drive Folder"});
   }
   return {items,pending:[...pending]};
 }
 export function deduplicateFolderEvidence(items){
   const groups=new Map();
+  const mappedFiles=new Set(items.filter(item=>item.folderFileId&&["shared_numbering","explicit_session"].includes(item.folderSessionReason)).map(item=>item.folderFileId));
   for(const item of items){
     const id=item.folderFileId||driveFileId(item.externalUrl||item.href);
     if(!id||!item.auditSession||!["video","video_candidate","podcast","file","file_link"].includes(item.kind))continue;
     const role=item.kind==="file"||item.kind==="file_link"?"document":item.kind==="podcast"?"podcast":"video";
-    const key=item.auditSession+":"+id+":"+role;
+    const mapped=mappedFiles.has(id);
+    const key=(mapped?"mapped":item.auditSession)+":"+id+":"+role;
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(item);
   }
   for(const rows of groups.values()){
     if(rows.length<2||!rows.some(r=>r.folderFileId))continue;
-    const eligible=rows.filter(r=>!r.reviewExcluded&&!r.titleAlternativeOf&&(r.countingEligible!==false||r.duplicateOf));
+    const eligible=rows.filter(r=>!r.reviewExcluded&&!r.titleAlternativeOf&&(r.countingEligible!==false||r.duplicateOf||r.folderDuplicateOf));
     if(!eligible.length)continue;
     // Respect previous exclusions. Prefer known-duration and reviewer-confirmed evidence.
-    const rank=r=>(r.reviewerDurationConfirmed?100:0)+(Number(r.durationSeconds)>0?20:0)+(r.kind==="video_candidate"?0:5)+(r.folderFileId?0:1);
+    const rank=r=>(r.folderFileId&&mappedFiles.has(r.folderFileId)?1000:0)+(r.reviewerDurationConfirmed?100:0)+(Number(r.durationSeconds)>0?20:0)+(r.kind==="video_candidate"?0:5)+(r.folderFileId?0:1);
     const keep=[...eligible].sort((a,b)=>rank(b)-rank(a))[0];
     keep.countingEligible=true;delete keep.duplicateOf;delete keep.folderDuplicateOf;
-    for(const row of eligible)if(row!==keep){row.countingEligible=false;row.folderDuplicateOf=keep.href;row.accessNote=(row.accessNote||"")+" · ไม่นับซ้ำ: ไฟล์ Drive เดียวกัน";}
+    for(const row of eligible)if(row!==keep){row.countingEligible=false;row.folderDuplicateOf=keep.href;if(!String(row.accessNote||"").includes("ไม่นับซ้ำ: ไฟล์ Drive เดียวกัน"))row.accessNote=(row.accessNote||"")+" · ไม่นับซ้ำ: ไฟล์ Drive เดียวกัน";}
   }
 }
 // Self-contained for chrome.scripting.executeScript; does not reference module scope.

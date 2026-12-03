@@ -135,8 +135,8 @@ export function criteria12569Decision(report = {}, previousPublicStatus = "") {
 
 export function buildDashboardRecord(report = {}, previousPublicStatus = "", options = {}) {
   const identity = courseIdentity(report);
-  const criteriaMode = String(options.criteriaMode || options.criteria_mode || "current");
-  const semesterCode = String(options.semesterCode || options.semester_code || "");
+  const criteriaMode = String(options.criteriaMode || options.criteria_mode || (report.legacyQuizScope ? CRITERIA_12569_MODE : "current"));
+  const semesterCode = String(options.semesterCode || options.semester_code || (report.legacyQuizScope ? CRITERIA_12569_SEMESTER : ""));
   const decision = criteriaMode === CRITERIA_12569_MODE
     ? criteria12569Decision(report, previousPublicStatus)
     : dashboardDecision(report, previousPublicStatus);
@@ -161,6 +161,7 @@ export function buildDashboardRecord(report = {}, previousPublicStatus = "", opt
     publicResult:{status:decision.publicStatus || (decision.internalStatus === INTERNAL_STATUS.PASS ? PUBLIC_STATUS.PASS : PUBLIC_STATUS.HAS_CONTENT),score:null},
     coverageComplete:report.coverage?.reachedEnd !== false && report.coverage?.structurallyComplete !== false,
     evidenceSnapshot:{
+      courseOrganization:report.courseOrganization||[],
       instructorSummary:{identityComplete:Boolean(report.instructorEvidence?.identityComplete),contactComplete:Boolean(report.instructorEvidence?.contactComplete),hasInstructorPhoto:Boolean(report.instructorEvidence?.hasInstructorPhoto),matchedExpectedInstructor:Boolean(report.instructorEvidence?.expectedInstructorMatches?.length),contactChannelCount:Number(report.instructorEvidence?.contactChannels?.length || 0),...(criteriaMode === "legacy_12569" && semesterCode === "1/2569" && report.courseType === "GR" ? {reviewStatus:report.instructorEvidence?.reviewStatus||"",scanMode:report.instructorEvidence?.scanMode||"",targetedOcrStatus:report.instructorEvidence?.targetedOcrStatus||"",provenance:report.instructorEvidence?.provenance||{}} : {})},
       summary:report.summary || {},
       coverage:report.coverage || {},
@@ -203,7 +204,7 @@ export function buildDashboardRecord(report = {}, previousPublicStatus = "", opt
         countingEligible:item.countingEligible !== false,
         ...(item.currentSemesterQuiz?{currentSemesterQuiz:item.currentSemesterQuiz}:{}),
         ...(item.quizRoleConflict?{quizRoleConflict:true,quizConflictRoles:item.quizConflictRoles||[]}:{}),
-        ...(item.folderRootId?{folderRootId:item.folderRootId,folderSource:item.folderSource||"",folderFileId:item.folderFileId||"",folderPath:item.folderPath||"",folderRole:item.folderRole||"",folderMime:item.folderMime||"",folderStatus:item.folderStatus||"",folderReason:item.folderReason||"",folderPendingRoles:item.folderPendingRoles||[],folderFileCount:item.folderFileCount||0,folderObservedDurationSeconds:number(item.folderObservedDurationSeconds,0),folderObservedDurationSource:item.folderObservedDurationSource||"",folderEvents:item.folderEvents||[]}:{}),
+        ...(item.folderRootId?{folderRootId:item.folderRootId,folderSource:item.folderSource||"",folderFileId:item.folderFileId||"",folderPath:item.folderPath||"",folderCourseReason:item.folderCourseReason||"",folderSessionReason:item.folderSessionReason||"",folderRole:item.folderRole||"",folderMime:item.folderMime||"",folderStatus:item.folderStatus||"",folderReason:item.folderReason||"",folderPendingRoles:item.folderPendingRoles||[],folderFileCount:item.folderFileCount||0,folderObservedDurationSeconds:number(item.folderObservedDurationSeconds,0),folderObservedDurationSource:item.folderObservedDurationSource||"",folderEvents:item.folderEvents||[]}:{}),
       }))
     }
   };

@@ -1,10 +1,11 @@
 // DL GR 1/2569 only: explicit assessment role, independent from score weights.
 export function assessmentRole(value=""){
   const text=String(value).normalize("NFKC").replace(/[\u200b-\u200d\ufeff]/g,"").toLowerCase();
-  const pre=/(?:\bpre[\s_-]*(?:test|quiz)\b|(?:แบบ\s*)?(?:ทดสอบ|ฝึกหัด|ประเมิน)\s*ก่อน\s*(?:การ\s*)?เรียน)/i.test(text);
-  const post=/(?:\bpost[\s_-]*(?:test|quiz)\b|(?:แบบ\s*)?(?:ทดสอบ|ฝึกหัด|ประเมิน)\s*หลัง\s*(?:การ\s*)?เรียน)/i.test(text);
+  const pre=/(?:\bpre[\s_–—-]*(?:tests?|quizzes|quiz|assessments?|evaluations?|exercises?|learning[\s_–—-]*(?:tests?|quiz|assessment)|lesson[\s_–—-]*(?:tests?|quiz|assessment))\b|(?:แบบ\s*)?(?:ทดสอบ|ฝึกหัด|ประเมิน(?:ผล)?|วัด(?:ผล|ความรู้)|วัดผลสัมฤทธิ์|เช็กความรู้|ตรวจสอบความรู้|ข้อสอบ|คำถาม|กิจกรรม)\s*ก่อน\s*(?:การ\s*)?(?:เรียน|บทเรียน|เข้าเรียน))/i.test(text);
+  const post=/(?:\bpost[\s_–—-]*(?:tests?|quizzes|quiz|assessments?|evaluations?|exercises?|learning[\s_–—-]*(?:tests?|quiz|assessment)|lesson[\s_–—-]*(?:tests?|quiz|assessment))\b|(?:แบบ\s*)?(?:ทดสอบ|ฝึกหัด|ประเมิน(?:ผล)?|วัด(?:ผล|ความรู้)|วัดผลสัมฤทธิ์|เช็กความรู้|ตรวจสอบความรู้|ข้อสอบ|คำถาม|กิจกรรม)\s*หลัง\s*(?:การ\s*)?(?:เรียน|บทเรียน|จบบทเรียน))/i.test(text);
   const end=/(?:กิจกรรม|แบบ\s*(?:ทดสอบ|ฝึกหัด))\s*ท้าย\s*บท|\b(?:assignment|homework|end[\s-]*of[\s-]*(?:session|chapter)[\s-]*activity)\b/i.test(text);
-  return [pre&&"pre_quiz",post&&"post_quiz",end&&"assignment"].filter(Boolean);
+  const priorAssignmentAlias=!pre&&!post&&/กิจกรรมประจำ\s*(?:สัปดาห์|บท)|after[ -]?class\s*activity|\bwork\s*sheet\b/i.test(text);
+  return [pre&&"pre_quiz",post&&"post_quiz",(end||priorAssignmentAlias)&&"assignment"].filter(Boolean);
 }
 export function resolveLegacyQuizRole({title="",groupContext="",groupContextSource="",kind=""}={}){
   const own=assessmentRole(title), context=assessmentRole(groupContext);
