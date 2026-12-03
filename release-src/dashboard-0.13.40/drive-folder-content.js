@@ -40,7 +40,7 @@ export function rowType(row={}){
   if(m&&m!=="application/octet-stream")return "other";
   return videoExt.test(n)?"video":audioExt.test(n)?"audio":docExt.test(n)?"document":"unknown";
 }
-export function explicitSession(row={}){
+export function explicitSession(row={},numberedNames=true){
   const names=[...(row.path||[]),String(row.name||"")], matches=[];
   for(const name of names){
     const s=String(name).normalize("NFKC");
@@ -49,7 +49,7 @@ export function explicitSession(row={}){
     // A child numbered 10.1 or COURSECODE 10.1 supplies a session hint
     // only when it has the explicit episode-number format, not a date.
     const numbered=s.match(/^(?:[A-Z]{2,8}\d{3,8}[\s_-]+)?(1[0-5]|[1-9])[._-]\d{1,3}(?!\d|[._-]\d)(?:[.\s_-]|$)/i);
-    if(numbered)matches.push(Number(numbered[1]));
+    if(numberedNames&&numbered)matches.push(Number(numbered[1]));
   }
   const unique=[...new Set(matches)];
   return unique.length===1?unique[0]:unique.length>1?-1:null;
@@ -81,7 +81,7 @@ export function expandFolderRows(parent,inventory,sharedSessions=[]){
   for(const row of inventory.rows||[]){
     const c=classifyFolderRow(row,roles);
     if(c.kind==="excluded")continue;
-    const declared=explicitSession(row);
+    const declared=explicitSession(row,shared);
     if(shared&&declared!==expected){
       if(declared===null||declared===-1)for(const x of c.pending.length?c.pending:[c.role].filter(Boolean))pending.add(x);
       continue;
