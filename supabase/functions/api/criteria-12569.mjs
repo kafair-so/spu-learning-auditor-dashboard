@@ -246,12 +246,12 @@ export function applyLegacyMoodleQuizActivities(payload={}){
  if(payload.group!=="GR"||payload.criteriaMode!==CRITERIA_12569_MODE||payload.semesterCode!==CRITERIA_12569_SEMESTER||payload.coverageComplete!==true||payload.internalStatus==="audit_failed")return [];
  const snap=payload.evidenceSnapshot||{},items=snap.activities||[],changes=[];
  const moodleId=a=>String(a.href||a.externalUrl||"").match(/^https:\/\/(?:dlearning|ilearning)\.spu\.ac\.th\/mod\/quiz\/view\.php\?(?:[^#]*&)?id=(\d+)(?:[&#]|$)/i)?.[1]||"";
- const prePost=a=>["pre_quiz","post_quiz"].includes(a.kind)||["pre","post","pre_test","post_test"].includes(String(a.currentSemesterQuiz?.role||"").toLowerCase())||/(?:\b(?:pre|post)[\s_-]*(?:test|quiz)\b|แบบทดสอบ(?:ก่อน|หลัง)เรียน|ทดสอบ(?:ก่อน|หลัง)เรียน)/i.test(String(a.title||"")+" "+String(a.groupContext||""));
+ const prePost=a=>a.quizRoleConflict===true||["pre_quiz","post_quiz","quiz_conflict"].includes(a.kind)||["pre","post","pre_test","post_test"].includes(String(a.currentSemesterQuiz?.role||"").toLowerCase())||/(?:\b(?:pre|post)[\s_-]*(?:test|quiz)\b|แบบ(?:ทดสอบ|ฝึกหัด)\s*(?:ก่อน|หลัง)\s*เรียน|ทดสอบ(?:ก่อน|หลัง)เรียน)/i.test(String(a.title||"")+" "+String(a.groupContext||""));
  const classified=new Set(items.filter(prePost).map(moodleId).filter(Boolean));
  for(const w of snap.weeks||[]){
    const n=Number(w.session),k=n===1?6:7,criterion=(w.criteria||[]).find(i=>Number(i.criterion)===k),key="criterion:"+n+":"+k;
    if(!Number.isInteger(n)||n<1||n>15||!criterion||PASS.has(criterion.status)||criterion.confirmedByReviewer||criterion.reviewerConfirmedMissing||Object.prototype.hasOwnProperty.call(payload.reviewConfirmation?.decisions||{},key))continue;
-   const matches=items.filter(a=>a.kind==="quiz"&&Object.prototype.hasOwnProperty.call(a,"auditSession")&&Number(a.auditSession)===n&&a.countingEligible!==false&&!a.reviewExcluded&&!a.misplacedDocumentAssignment&&!prePost(a)&&moodleId(a)&&!classified.has(moodleId(a)));
+   const matches=items.filter(a=>a.kind==="quiz"&&!a.quizRoleConflict&&(payload.criteriaRevision!=="legacy_12569_rev2"||a.currentSemesterQuiz?.role==="assignment"&&a.currentSemesterQuiz?.eligible===true)&&Object.prototype.hasOwnProperty.call(a,"auditSession")&&Number(a.auditSession)===n&&a.countingEligible!==false&&!a.reviewExcluded&&!a.misplacedDocumentAssignment&&!prePost(a)&&moodleId(a)&&!classified.has(moodleId(a)));
    const unique=[...new Map(matches.map(a=>[moodleId(a),a])).values()];
    if(!unique.length)continue;
    const old={...criterion};
@@ -273,11 +273,11 @@ export function applyLegacyMoodlePrePost(payload={}){
  const snap=payload.evidenceSnapshot||{},items=snap.activities||[],changes=[];
  const id=a=>String(a.href||"").match(/^https:\/\/(?:dlearning|ilearning)\.spu\.ac\.th\/mod\/quiz\/view\.php\?(?:[^#]*&)?id=(\d+)(?:[&#]|$)/i)?.[1]||"";
  for(const w of snap.weeks||[]){
-   const n=Number(w.session);if(!Number.isInteger(n)||n<2||n>10)continue;
+   const n=Number(w.session);const rev2=payload.criteriaRevision==="legacy_12569_rev2"&&payload.auditorVersion==="0.13.40";if(!Number.isInteger(n)||n<2||n>(rev2?15:10))continue;
    for(const [k,kind,label] of [[5,"pre_quiz","แบบทดสอบก่อนเรียน"],[6,"post_quiz","แบบทดสอบหลังเรียน"]]){
      const c=(w.criteria||[]).find(x=>Number(x.criterion)===k),key="criterion:"+n+":"+k;
      if(!c||c.status!=="fail"||c.confirmedByReviewer||c.reviewerConfirmedMissing||Object.prototype.hasOwnProperty.call(payload.reviewConfirmation?.decisions||{},key)||!String(c.detail||"").includes("ผ่อนปรน Moodle Quiz"))continue;
-     const matches=items.filter(a=>a.kind===kind&&Number(a.auditSession)===n&&a.countingEligible!==false&&!a.reviewExcluded&&id(a));
+     const matches=items.filter(a=>a.kind===kind&&Number(a.auditSession)===n&&a.countingEligible!==false&&!a.reviewExcluded&&!a.quizRoleConflict&&id(a)&&(!rev2||a.currentSemesterQuiz?.eligible===true&&a.currentSemesterQuiz?.role===kind));
      const unique=[...new Map(matches.map(a=>[id(a),a])).values()];
      if(!unique.length)continue;
      const original={...c};c.originalStatus=c.originalStatus||c.status;c.originalDetail=c.originalDetail||c.detail;c.status="pass";delete c.scoreValue;
