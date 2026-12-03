@@ -163,3 +163,7 @@ Course and session attribution for Drive evidence, assessment aliases, instructo
 ## DL 0.13.40 Dashboard connection correction
 
 DL 0.13.40 restores its Dashboard bridge after the user approved production result submission. Transport integration tested with mock browser APIs. Other tracks require independent verification.
+
+## DL 0.13.40 Instructor fix 1
+
+DL instructor scanner now retains contextual evidence around general student-reference text and uses a local bundled face-presence fallback. Other tracks retain their current implementations.

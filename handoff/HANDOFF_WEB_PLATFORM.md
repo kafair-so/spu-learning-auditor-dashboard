@@ -93,3 +93,7 @@
 ## DL 0.13.40 Dashboard connection correction
 
 DL 0.13.40 connected trial restores the existing Dashboard page-message worker protocol. Installed-version detection is independent of the 0.13.39 release portal display. Source and package integration passed with mock browser APIs. Authenticated submission and Main Data confirmation remain pending. No web/API deployment was performed.
+
+## DL 0.13.40 Instructor fix 1
+
+DL instructor export includes source image links and detailed per-region diagnostics. Existing Dashboard evidence filters can display the added URL evidence. No web or API deployment was performed. Current IAI239 run was inspected read-only.

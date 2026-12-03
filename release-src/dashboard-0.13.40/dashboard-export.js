@@ -140,6 +140,19 @@ export function buildDashboardRecord(report = {}, previousPublicStatus = "", opt
   const decision = criteriaMode === CRITERIA_12569_MODE
     ? criteria12569Decision(report, previousPublicStatus)
     : dashboardDecision(report, previousPublicStatus);
+  const instructor=report.instructorEvidence;
+  const instructorScope=criteriaMode==="legacy_12569"&&semesterCode==="1/2569"&&report.courseType==="GR";
+  const instructorImages=instructorScope?(instructor?.imageRegions||[]):[];
+  const instructorLinks=instructorImages.filter(region=>{
+    try{return new URL(region.sourceUrl).protocol==="https:";}catch{return false;}
+  }).map(region=>({
+    section:report.weeks?.[0]?.section||"ครั้งที่ 1",auditSession:1,
+    title:"ข้อมูลผู้สอนและการติดต่อ · "+(region.location||"ภาพส่วนแนะนำ"),
+    groupContext:"ข้อมูลผู้สอนและการติดต่อ",kind:"url",href:region.sourceUrl,
+    externalUrl:region.sourceUrl,countingEligible:false,
+    linkStatus:"authored_image",
+    accessNote:region.facePresent?"ตรวจพบใบหน้าในภาพส่วนแนะนำผู้สอน":"ภาพจากส่วนแนะนำผู้สอน · ยังยืนยันรูปไม่ได้"
+  }));
   const firstSessionLabels = ["ข้อมูลและแนะนำรายวิชา", "ข้อมูลผู้สอนและการติดต่อ", "เอกสารประกอบ", "วิดีโอบันทึกการสอนล่วงหน้า", "Podcast", "กิจกรรมท้ายบท", "AI Tutor"];
   const weeklyLabels = ["แผนการสอน", "เอกสารประกอบ", "วิดีโอบันทึกการสอนล่วงหน้า", "Podcast", "แบบทดสอบก่อนเรียน", "แบบทดสอบหลังเรียน", "กิจกรรมท้ายบท"];
   return {
@@ -162,7 +175,7 @@ export function buildDashboardRecord(report = {}, previousPublicStatus = "", opt
     coverageComplete:report.coverage?.reachedEnd !== false && report.coverage?.structurallyComplete !== false,
     evidenceSnapshot:{
       courseOrganization:report.courseOrganization||[],
-      instructorSummary:{identityComplete:Boolean(report.instructorEvidence?.identityComplete),contactComplete:Boolean(report.instructorEvidence?.contactComplete),hasInstructorPhoto:Boolean(report.instructorEvidence?.hasInstructorPhoto),matchedExpectedInstructor:Boolean(report.instructorEvidence?.expectedInstructorMatches?.length),contactChannelCount:Number(report.instructorEvidence?.contactChannels?.length || 0),...(criteriaMode === "legacy_12569" && semesterCode === "1/2569" && report.courseType === "GR" ? {reviewStatus:report.instructorEvidence?.reviewStatus||"",scanMode:report.instructorEvidence?.scanMode||"",targetedOcrStatus:report.instructorEvidence?.targetedOcrStatus||"",provenance:report.instructorEvidence?.provenance||{}} : {})},
+      instructorSummary:{identityComplete:Boolean(report.instructorEvidence?.identityComplete),contactComplete:Boolean(report.instructorEvidence?.contactComplete),hasInstructorPhoto:Boolean(report.instructorEvidence?.hasInstructorPhoto),matchedExpectedInstructor:Boolean(report.instructorEvidence?.expectedInstructorMatches?.length),contactChannelCount:Number(report.instructorEvidence?.contactChannels?.length || 0),...(criteriaMode === "legacy_12569" && semesterCode === "1/2569" && report.courseType === "GR" ? {reviewStatus:report.instructorEvidence?.reviewStatus||"",scanMode:report.instructorEvidence?.scanMode||"",targetedOcrStatus:report.instructorEvidence?.targetedOcrStatus||"",names:report.instructorEvidence?.names||[],contactChannels:report.instructorEvidence?.contactChannels||[],diagnostics:report.instructorEvidence?.diagnostics||[],imageRegions:report.instructorEvidence?.imageRegions||[],regionDiagnostics:report.instructorEvidence?.regionDiagnostics||[],provenance:report.instructorEvidence?.provenance||{}} : {})},
       summary:report.summary || {},
       coverage:report.coverage || {},
       mandatoryCoverage:report.mandatoryCoverage || null,
@@ -178,7 +191,7 @@ export function buildDashboardRecord(report = {}, previousPublicStatus = "", opt
           detail:item.detail || ""
         }))
       })),
-      activities:(report.activities || []).map((item) => ({
+      activities:[...(report.activities || []),...instructorLinks].map((item) => ({
         section:item.section || "",
         auditSession:item.auditSession ?? null,
         title:item.title || "",

@@ -132,3 +132,7 @@ Verified local ZIP assembled from 0.13.39 and the DL trial branch. See [DL Hando
 ## DL 0.13.40 Dashboard connection correction
 
 DL 0.13.40 connected trial supersedes the local-only ZIP after user approval. Dashboard bridge and central worker messaging restored. See [DL Handoff](HANDOFF_DL.md) for checksum and acceptance status.
+
+## DL 0.13.40 Instructor fix 1
+
+DL 0.13.40 Instructor fix 1 supersedes the connected trial ZIP. See DL Handoff for artifact integrity and IAI239 regression evidence.

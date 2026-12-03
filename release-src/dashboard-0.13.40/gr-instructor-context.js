@@ -6,10 +6,14 @@
   const qrText = /(?:qr\s*code|คิวอาร์|คิวอาโค้ด)/i;
   const namePattern = /(?:^|\n)\s*(?:SECTION\s+[A-Z]?\d+\s+)?((?:Ms\.?|Mrs\.?|Mr\.?|Dr\.?|Prof\.?)\s+[A-Z][a-zA-Z'-]{1,35}\s+[A-Z][a-zA-Z'-]{1,45})\b/gm;
   const unrelated = /\b(?:students?|classmates?|participants?|mascot|logo|avatar|sponsors?)\b|นักศึกษา|รายชื่อผู้เรียน|ผู้เข้าร่วม|โลโก้|ตราสัญลักษณ์/i;
+  const unrelatedRole = /(?:^|\n)\s*(?:รายชื่อ(?:นักศึกษา|ผู้เรียน)|นักศึกษา\s*[:：]|students?\s*[:：]|classmates?\s*[:：]|participants?\s*[:：])/im;
   const nameLine = /^(?:[A-Z][a-z'’-]{1,34}(?: [A-Z][a-z'’-]{1,44}){1,2}|[ก-ฮเแโใไ][\p{Script=Thai}\p{M}]{1,30} [ก-ฮเแโใไ][\p{Script=Thai}\p{M}]{1,44})$/u;
   const nameNoise = /\b(?:course|contact|office|hours|online|welcome|about|line|learning|group|room|faculty|instructor|lecturer|study|university|email|section|announcement|department|teacher|introduction|general|communication|information|semester|moodle|policy)\b|รายวิชา|บทเรียน|ติดต่อ|อาจารย์|ผู้สอน|ห้องเรียน|มหาวิทยาลัย|คณะ|สาขา|นักศึกษา|โทรศัพท์|ภาคเรียน|สัปดาห์|เอกสาร|การสอน/i;
   function contextualNames(text){
-    return text.split(/\r?\n/).map(line=>clean(line).replace(/^(?:(?:ชื่อ(?:ผู้สอน|อาจารย์)?|ผู้สอน|อาจารย์ผู้สอน|instructor|lecturer|teacher|name)\s*[:：]\s*|(?:อาจารย์|ผศ\.|รศ\.|ศ\.|ดร\.|อ\.|นาย|นางสาว)\s*)/i,"")).filter(line=>nameLine.test(line)&&!nameNoise.test(line));
+    const prefixed=globalThis.SPUInstructorName?.extractInstructorNames(text)||[];
+    const lines=text.split(/\r?\n/).map(line=>clean(line).replace(/^(?:(?:ชื่อ(?:ผู้สอน|อาจารย์)?|ผู้สอน|อาจารย์ผู้สอน|instructor|lecturer|teacher|name)\s*[:：]\s*|(?:อาจารย์|ผศ\.|รศ\.|ศ\.|ดร\.|อ\.|นาย|นางสาว|นาง)\s*)+/i,""));
+    return [...new Set([...prefixed,...lines.filter(line=>nameLine.test(line)&&!nameNoise.test(line))])];
+
   }
   function qrContact(raw){
     try{
@@ -27,7 +31,7 @@
     const out = [];
     if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(text)) out.push("อีเมล");
     if (/(?:line\s*id\s*(?:[:：]\s*|\s+)[@\w.-]{2,}|https?:\/\/(?:line\.me|lin\.ee)\/|ไลน์\s*[:：]\s*\S+)/i.test(text) || links.some(x=>/^https?:\/\/(?:line\.me|lin\.ee)\//i.test(x))) out.push("LINE");
-    if (/(?:โทร(?:ศัพท์)?|telephone|phone|mobile|มือถือ)\s*[:：]?\s*\+?[\d()\s-]{8,}/i.test(text)) out.push("โทรศัพท์");
+    if (/(?:โทร(?:ศัพท์)?\.?|telephone|phone|mobile|มือถือ)\s*[:：]?\s*\+?[\d()\s-]{8,}/i.test(text)) out.push("โทรศัพท์");
     if (links.some(x=>/^https?:\/\/(?:www\.)?(?:facebook\.com|m\.me|teams\.microsoft\.com)\//i.test(x))) out.push("ช่องทางออนไลน์");
     return [...new Set(out)];
   };
@@ -44,10 +48,10 @@
     let best=null;
     for(let k=0;k<rows.length;k++){
       const anchor=rows[k];
-      if(unrelated.test(anchor.title)||!anchor.explicit&&!anchor.matched.length)continue;
+      if(unrelated.test(anchor.title)||unrelatedRole.test(anchor.text)||!anchor.explicit&&!anchor.matched.length)continue;
       // Only neighboring authored labels inside the same introductory section.
       // Never attach a name, portrait or social link elsewhere in the course.
-      const cluster=rows.filter((r,j)=>r.section===anchor.section&&Math.abs(j-k)<=2&&!unrelated.test(r.title)&&!unrelated.test(r.text));
+      const cluster=rows.filter((r,j)=>r.section===anchor.section&&Math.abs(j-k)<=2&&!unrelated.test(r.title)&&!unrelatedRole.test(r.text));
       const text=cluster.map(r=>r.text).join("\n"), matched=[...new Set(cluster.flatMap(r=>r.matched))];
       const names=[...new Set([...matched,...(anchor.explicit?[...[...text.matchAll(namePattern)].map(m=>m[1]),...contextualNames(text)]:[])])];
       const channels=[...new Set(cluster.flatMap(r=>r.contacts))];
@@ -72,7 +76,7 @@
     const location=best.anchor.title||best.anchor.section;
     result.provenance.names=best.names.map(name=>({location,sourceType:"authored_intro_text",evidenceText:name,decisionReason:"name_in_instructor_context"}));
     result.provenance.contacts=best.channels.map(channel=>({location,sourceType:"authored_intro_contact",evidenceText:channel,decisionReason:"contact_in_same_intro_context"}));
-    if(best.portrait)result.provenance.photos=[{location:best.portrait.location,sourceType:best.portrait.banner?"course_banner":"intro_image",decisionReason:best.portrait.face?"face_detected_in_contextual_image":"explicit_portrait_label"}];
+    if(best.portrait)result.provenance.photos=[{location:best.portrait.location,sourceUrl:best.portrait.node?.currentSrc||best.portrait.node?.src||"",faceSource:best.portrait.faceSource||"",sourceType:best.portrait.banner?"course_banner":"intro_image",decisionReason:best.portrait.face?"face_detected_in_contextual_image":"explicit_portrait_label"}];
     if(best.uncertain)result.provenance.uncertain=[{location,sourceType:"intro_candidate",evidenceText:"พบหลักฐานในบริบทข้อมูลผู้สอน: "+[best.candidate?"รูปประกอบ":null,best.names.length?"ชื่อ":null,best.channels.length?"ช่องทางติดต่อ":null,best.contactHint?"ข้อความ QR":null].filter(Boolean).join(" · "),decisionReason:"manual_verify_photo_name_contact"}];
     return result;
   }
@@ -98,6 +102,7 @@
         if(node.closest("[hidden],[aria-hidden='true'],.activity-hidden,.dimmed_text"))continue;
         const clone=node.cloneNode(true);
         clone.querySelectorAll("script,style,.activity-completion,[role='checkbox'],.accesshide,.sr-only,.userpicture,.avatar,.completion-info").forEach(e=>e.remove());
+        for(const block of clone.querySelectorAll("br,p,div,li,tr,h1,h2,h3,h4,h5,h6"))block.before(document.createTextNode("\n"));
         const text=clean(node.innerText||clone.textContent||"").slice(0,6000);
         const links=[...node.querySelectorAll("a[href]")].map(a=>a.href).slice(0,20);
         const images=[...node.querySelectorAll("img")].filter(img=>{
@@ -145,19 +150,28 @@
       const node=image.node;
       if(!node.complete||!node.naturalWidth)await bounded(()=>node.decode(),1400);
       if(!node.naturalWidth){diagnostics.push("image_unavailable");return;}
-      const [codes,faces]=await Promise.all([
+      const [codes,nativeFaces]=await Promise.all([
         typeof BarcodeDetector==="undefined"?null:bounded(()=>new BarcodeDetector({formats:["qr_code"]}).detect(node),1600),
         typeof FaceDetector==="undefined"?null:bounded(()=>new FaceDetector({fastMode:true,maxDetectedFaces:2}).detect(node),1600)
       ]);
       image.qr=Array.isArray(codes)&&codes.some(code=>qrContact(code.rawValue));
       if(codes?.length&&!image.qr)diagnostics.push("qr_destination_unverified");
+      let faces=nativeFaces;
+      image.faceSource=Array.isArray(faces)?"browser_face_detector":"";
+      if(!Array.isArray(faces)&&globalThis.SpuInstructorFace?.detect){
+        const local=await bounded(()=>globalThis.SpuInstructorFace.detect(node),2500);
+        if(local?.status==="complete"){faces=local.faces;image.faceSource=local.source;}
+        else diagnostics.push(local?.reason||"face_detector_unavailable");
+      }
       image.face=faces?.length===1;
-      if(!faces)diagnostics.push("face_detector_unavailable");
+      if(!Array.isArray(faces))diagnostics.push("face_detector_unavailable");
       if(!codes)diagnostics.push("qr_detector_unavailable");
     }));
+    evidence=evaluate(regions,expected);
     const readImage=globalThis.dlearningOcr?.readImage;
     let ocrStatus="not_needed";
     for(const pick of picks){
+      if(evidence.reviewStatus==="evidence_found")break;
       if(Date.now()>=deadline-300){ocrStatus="timeout";break;}
       if(!readImage||!pick.image.node.naturalWidth){diagnostics.push("ocr_unavailable");continue;}
       const prior=await bounded(()=>readImage(pick.image.node),picks.length===1?29500:19500);
@@ -178,7 +192,11 @@
     }
     evidence.targetedOcrStatus=ocrStatus;evidence.contextRegionCount=regions.length;
     evidence.diagnostics=[...new Set(diagnostics)];
-    evidence.imageRegions=picks.map(({r,image})=>({location:r.title,source:r.banner?"course_banner":"intro_image",facePresent:!!image.face,contactQr:!!image.qr,imageContext:!!image.sameImageContext}));
+    evidence.regionDiagnostics=regions.map(region=>({
+      location:region.title||region.section,hasTeacherContext:teacher.test(region.text)||teacher.test(region.title),
+      imageCount:region.images.length,nameCandidates:contextualNames(region.text),contacts:contactKinds(region.text,region.links)
+    }));
+    evidence.imageRegions=picks.map(({r,image})=>({location:r.title,source:r.banner?"course_banner":"intro_image",facePresent:!!image.face,faceSource:image.faceSource||"",sourceUrl:image.node.currentSrc||image.node.src||"",contactQr:!!image.qr,imageContext:!!image.sameImageContext}));
     return {ok:true,instructorEvidence:evidence};
   }
   chrome.runtime.onMessage.addListener((msg,_sender,sendResponse)=>{

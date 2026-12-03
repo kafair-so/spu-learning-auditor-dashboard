@@ -102,6 +102,8 @@
         "assignment-text.js",
         "instructor-name.js",
         "content.js",
+        "vendor/pico.js",
+        "instructor-face.js",
         "gr-instructor-context.js"
       ]
     },
@@ -138,7 +140,8 @@
         "vendor/lang/eng.traineddata",
         "vendor/lang/jpn.traineddata",
         "vendor/lang/chi_sim.traineddata",
-        "vendor/lang/chi_tra.traineddata"
+        "vendor/lang/chi_tra.traineddata",
+        "vendor/facefinder.b64"
       ],
       "matches": [
         "https://dlearning.spu.ac.th/*",
