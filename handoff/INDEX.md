@@ -128,3 +128,7 @@ Owner-confirmed 0.3.42 PDF regression: blank pages and stretched session borders
 ## DL 0.13.40 local trial — 3 December 2026
 
 Verified local ZIP assembled from 0.13.39 and the DL trial branch. See [DL Handoff](HANDOFF_DL.md) for the checksum and pending authenticated acceptance.
+
+## DL 0.13.40 Dashboard connection correction
+
+DL 0.13.40 connected trial supersedes the local-only ZIP after user approval. Dashboard bridge and central worker messaging restored. See [DL Handoff](HANDOFF_DL.md) for checksum and acceptance status.

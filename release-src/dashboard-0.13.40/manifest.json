@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "SPU Learning Auditor — DL 0.13.40 Trial (Local only)",
+  "name": "SPU Learning Auditor — DL 0.13.40 Trial",
   "version": "0.13.40",
-  "description": "DL 1/2569 GR trial. Runs locally and saves evidence in the browser.",
+  "description": "DL 1/2569 GR trial with Dashboard worker connection and evidence reporting.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -76,7 +76,7 @@
     "https://*.gamma.app/*"
   ],
   "action": {
-    "default_title": "DL Trial — Local only",
+    "default_title": "DL 0.13.40 Trial — Dashboard",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",
@@ -115,6 +115,17 @@
       "js": [
         "h5p-inspector.js"
       ]
+    },
+    {
+      "matches": [
+        "https://kafair-so.github.io/spu-learning-auditor-dashboard/*",
+        "http://127.0.0.1:8765/*",
+        "http://localhost:8765/*"
+      ],
+      "js": [
+        "dashboard-worker-bridge.js"
+      ],
+      "run_at": "document_start"
     }
   ],
   "web_accessible_resources": [

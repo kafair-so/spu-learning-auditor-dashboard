@@ -159,3 +159,7 @@ Owner evidence confirms LL 0.3.42's expanded-disclosure and whole-session print 
 ## DL 0.13.40 local trial compatibility
 
 Course and session attribution for Drive evidence, assessment aliases, instructor banner OCR and organization reporting are implemented in the DL trial overlay. Promotion to another track requires its own scope and regression verification. See [DL Handoff](HANDOFF_DL.md).
+
+## DL 0.13.40 Dashboard connection correction
+
+DL 0.13.40 restores its Dashboard bridge after the user approved production result submission. Transport integration tested with mock browser APIs. Other tracks require independent verification.

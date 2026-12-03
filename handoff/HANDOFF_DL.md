@@ -5,6 +5,20 @@
 
 > **DL = Dashboard Legacy** — Dashboard-side Legacy checker, queue, evidence/result export และเกณฑ์ `legacy_12569` ที่ใช้งานตาม scope. **ไม่ใช่ DB current**.
 
+## DL 0.13.40 Trial — Dashboard connection correction
+
+ผู้ใช้แจ้งว่า Dashboard ตรวจไม่พบ Extension หลังติดตั้ง ZIP ทดลอง สาเหตุคือชุดก่อนปิด bridge ใน manifest และปฏิเสธคำสั่ง CENTRAL_WORKER ทั้งหมดตามขอบเขต local-only เมื่อผู้ใช้อนุมัติเปิดการเชื่อมต่อครบ รวมส่งผลเข้า Production แล้ว จึงเปิด content script ของ Dashboard และ PING, ENABLE, START, STATUS, ACK อีกครั้ง
+
+การแก้ไขเพิ่มการตอบรุ่น 0.13.40 ให้หน้า Dashboard รับงานและส่งผลด้วย flow เดิม ตรวจป้องกันการรับงานใหม่ทับผลที่ยังรอรับ และตรวจรหัสงานเมื่อ ACK ปรับ payload กรณีรายวิชาว่างหรือเกิดข้อผิดพลาดให้ใช้ threshold DL GR 1/2569 ทฤษฎี 70 ปฏิบัติ 40
+
+ทดสอบ page → bridge → packaged service worker ด้วย Chrome API จำลอง ผ่าน version handshake, permission request, running-job handshake, result delivery, ACK, pending-result protection และ origin guard ชุด DL ผ่าน 77 ข้อตรวจ ชุดส่วนขยายผ่าน 44 ไฟล์ พร้อม syntax และ ZIP CRC/byte comparison
+
+ZIP ที่ส่งใหม่แทนชุด local-only มี 9,311,499 ไบต์ 129 ไฟล์ SHA-256 `0D1CAB4043B47E8BAAB8895AD4A556FF721373C05D5D07791F30EB054F9704F6`
+
+คำแนะนำติดตั้งคือแทนที่ไฟล์ของส่วนขยายทดลองแล้วกด Reload ที่ chrome://extensions หรือโหลดโฟลเดอร์ชุดใหม่และปิดชุดทดลองเก่า จากนั้นรีเฟรชหน้า Dashboard แล้วกดตรวจสอบ Extension ค่ารุ่นล่าสุด 0.13.39 ในแผงดาวน์โหลดมาจาก release portal แยกจาก installed-version handshake
+
+สถานะที่ยังรอยืนยันคือการโหลดในเบราว์เซอร์ของผู้ใช้ การตรวจ Moodle/Drive ที่ลงชื่อเข้าใช้ และการรับส่งผลผ่าน API/ยืนยัน Main Data จริง งานนี้แก้และทดสอบ source/ZIP พร้อมส่งขึ้นสาขาทดลอง โดยยังไม่มีการสั่งตรวจรายวิชาจริงหรือเปลี่ยนข้อมูล Production และไม่มีการ deploy เว็บ/API
+
 ## DL 0.13.40 Trial — 3 ธันวาคม 2569
 
 - ฐานสาขา `dl-0.13.40-folder-trial` ณ commit `ff6e6fd5a8c54519ac1ef539fa8207b66c00b3c1` ใช้ประกอบชุดทดลองบนเครื่อง ต้นฉบับ 0.13.39 ประกอบจากทั้ง 24 ส่วนในสาขา ได้ 9,330,641 ไบต์ SHA-256 `046E50F1CA0D2C03991DC8D09F617691CB8F0B8D3DF88EDA5E2C53D814B0533B`

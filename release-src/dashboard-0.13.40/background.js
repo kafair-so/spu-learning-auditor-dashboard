@@ -3036,7 +3036,6 @@ async function recoverCentralWorker() {
 // Trial: do not recover or start central jobs.
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if(String(message?.type||"").startsWith("CENTRAL_WORKER_")){sendResponse({ok:false,error:"DL Trial — ไม่เชื่อมต่อระบบกลาง"});return false;}
   if (message.type === "AUDIT") courseRunLimiter.run(() => whileSystemAwake(() => auditCourse(message.payload))).then(async (report) => {
     sendResponse({ ok: true, report: await saveReport(report) });
   }).catch((error) => sendResponse({ ok: false, error: error.message }));
@@ -3044,7 +3043,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     startQueueRun();
     sendResponse({ ok:true, started:true });
   } else if (message.type === "CENTRAL_WORKER_PING") {
-    sendResponse({ok:true,version:chrome.runtime.getManifest().version});
+    sendResponse({ok:true,version:chrome.runtime.getManifest().version,trial:true,publishingEnabled:true});
   } else if (message.type === "CENTRAL_WORKER_ENABLE") {
     chrome.permissions.request({origins:MEDIA_PROVIDER_ORIGINS})
       .then((granted) => sendResponse({ok:true,granted,version:chrome.runtime.getManifest().version}))
