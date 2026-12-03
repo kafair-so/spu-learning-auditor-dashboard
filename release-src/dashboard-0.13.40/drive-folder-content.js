@@ -19,9 +19,10 @@ const live=/live[\s_-]*(?:record(?:ing)?|class|session)|zoom[\s_-]*(?:meeting|re
 const ambiguousRecord=/(?:^|[\s_.-])(?:rec|record|recording|zoom)(?:$|[\s_.-])/i;
 const excluded=/แบบ\s*(?:ทดสอบ|ฝึกหัด|ประเมิน)\s*(?:ก่อนเรียน|หลังเรียน|ท้ายบท)|\b(?:pre|post)[\s_-]*(?:test|quiz)\b|\b(?:assignment|homework)\b|กิจกรรมท้ายบท|ข้อมูลเพิ่มเติม|supplementary/i;
 export function folderIntent(item={}){
-  if(["recording","assignment","pre_quiz","post_quiz","quiz_conflict","ai_tutor","supplementary","activity_video"].includes(item.kind))return [];
+  if(["assignment","pre_quiz","post_quiz","quiz_conflict","ai_tutor","supplementary","activity_video"].includes(item.kind))return [];
   const t=String(item.title||"")+" "+String(item.groupContext||"");
   if(live.test(t)||excluded.test(t))return [];
+  if(item.kind==="recording"&&!video.test(t))return [];
   const roles=[];
   if(plan.test(t))roles.push("plan");
   if(doc.test(t)||["file","file_link","folder"].includes(item.kind)&&!roles.includes("plan"))roles.push("materials");
@@ -75,7 +76,7 @@ export function classifyFolderRow(row,parentRoles){
   return {kind:"video_candidate",role:"video",pending:["video"]};
 }
 export function expandFolderRows(parent,inventory,sharedSessions=[]){
-  const roles=folderIntent(parent),pending=new Set(inventory.complete?[]:roles),items=[];
+  const roles=parent.folderRoles||folderIntent(parent),pending=new Set(inventory.complete?[]:roles),items=[];
   const expected=Number(parent.auditSession||0),shared=new Set(sharedSessions).size>1;
   for(const row of inventory.rows||[]){
     const c=classifyFolderRow(row,roles);
@@ -173,10 +174,12 @@ export function readDriveInventoryPage(action="observe"){
     }catch{unknown++;}
   }
   const gate=clean([...document.querySelectorAll("h1,h2,[role=heading],[role=alert],[role=dialog]")].filter(visible).map(e=>e.innerText).join(" ")).slice(0,3000);
-  const main=clean((roots[0]||document.body)?.innerText).replace(/[“”‘’]/g,'"');
+  const main=clean([...roots,document.body].map(e=>e?.innerText||"").join(" ")).replace(/[“”‘’]/g,'"');
   const network=navigator.onLine===false||/network error|check your connection|ไม่มีการเชื่อมต่ออินเทอร์เน็ต/i.test(gate);
-  const loading=[...document.querySelectorAll("[role=progressbar],[aria-busy=true]")].some(e=>visible(e)&&within(e)&&!e.closest(excluded)&&!/storage|พื้นที่เก็บข้อมูล|quota/i.test(clean(e.getAttribute("aria-label"))));
-  const empty=!rows.length&&!unknown&&!network&&!loading&&/(?:this folder is empty|no files in this folder|โฟลเดอร์นี้ว่างเปล่า|ไม่มีไฟล์ในโฟลเดอร์นี้|drop files here\s+or use the ["']?new["']? button)/i.test(main);
+  const progress=[...document.querySelectorAll("[role=progressbar]")].some(e=>visible(e)&&within(e)&&!e.closest(excluded)&&!/storage|พื้นที่เก็บข้อมูล|quota/i.test(clean(e.getAttribute("aria-label"))));
+  const busy=[...document.querySelectorAll("[aria-busy=true]")].some(e=>visible(e)&&within(e));
+  const empty=!rows.length&&!unknown&&!network&&!progress&&/(?:this folder is empty|no files in this folder|โฟลเดอร์นี้ว่างเปล่า|ไม่มีไฟล์ในโฟลเดอร์นี้|drop files here\s+or use the ["']?new["']? button)/i.test(main);
+  const loading=progress||(busy&&!empty);
   const expected=Math.max(0,...grids.map(e=>Number(e.getAttribute("aria-rowcount")||0)).filter(Number.isFinite));
   const current={url:location.href,rows,unknown,loading,network,empty,ready:document.readyState!=="loading",gate,top:before,max,scrollable:!!scroller,expected,gridCount:grids.length,truncated:candidates.length>1200};
   if(scroller&&action==="reset")scroller.scrollTop=0;
