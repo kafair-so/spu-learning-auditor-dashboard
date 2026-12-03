@@ -2517,6 +2517,7 @@ async function auditCourse(payload) {
     };
     const children=await expandCourseDriveFolders(activities,{io,readMedia:url=>readMediaShared(url,Date.now()+150000,null),runBounded,clock,onProgress:parent=>chrome.storage.local.set({auditProgress:{current:completed,total:linkedActivities.length,label:"กำลังตรวจไฟล์ภายในโฟลเดอร์: "+parent.title}})});
     activities.push(...children);
+    applyPodcastReviews(children,podcastReviews[payload.courseUrl]||{});
   }
   // The scanner normally excludes provider anchors nested inside Moodle
   // modules. Keep a post-resolution guard as well: unusual themes can wrap the
