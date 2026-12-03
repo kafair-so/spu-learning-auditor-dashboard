@@ -112,11 +112,12 @@ export function deduplicateFolderEvidence(items){
   }
   for(const rows of groups.values()){
     if(rows.length<2||!rows.some(r=>r.folderFileId))continue;
-    const eligible=rows.filter(r=>r.countingEligible!==false&&!r.reviewExcluded);
+    const eligible=rows.filter(r=>!r.reviewExcluded&&!r.titleAlternativeOf&&(r.countingEligible!==false||r.duplicateOf));
     if(!eligible.length)continue;
     // Respect previous exclusions. Prefer known-duration and reviewer-confirmed evidence.
     const rank=r=>(r.reviewerDurationConfirmed?100:0)+(Number(r.durationSeconds)>0?20:0)+(r.kind==="video_candidate"?0:5)+(r.folderFileId?0:1);
     const keep=[...eligible].sort((a,b)=>rank(b)-rank(a))[0];
+    keep.countingEligible=true;delete keep.duplicateOf;delete keep.folderDuplicateOf;
     for(const row of eligible)if(row!==keep){row.countingEligible=false;row.folderDuplicateOf=keep.href;row.accessNote=(row.accessNote||"")+" · ไม่นับซ้ำ: ไฟล์ Drive เดียวกัน";}
   }
 }
