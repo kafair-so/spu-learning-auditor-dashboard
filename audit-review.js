@@ -106,6 +106,8 @@
   }
   let workerRunning=false,workerStopRequested=false,workerTimer=null,processedThisSession=0,records=[],accessUsers=[];
   let workerStepBusy=false,workerStarting=false,workerResetting=false,workerRetry=null,workerNextSheetCheck=0,workerClaimed=null;
+  let workerObserved=null,workerCancelling=false,workerSubmitting=false,workerEpoch=0;
+  const cancelledWorkerJobs=new Set();
   let workerAuthPrompted=false;
   const WORKER_RETRY_DELAYS=[30000,45000,60000];
   let resultsState="loading",hasLoadedResults=false;
@@ -235,7 +237,10 @@
   function updateWorkerControls(){
     $("workerStart").disabled=workerRunning||workerStarting||workerStepBusy||workerResetting;
     $("workerStop").disabled=!workerRunning||workerStopRequested;
-    $("workerReset").disabled=workerStepBusy||workerStarting||workerResetting;
+    $("workerReset").disabled=workerStepBusy||workerStarting||workerResetting||workerCancelling;
+    const cancel=$("workerCancelCurrent");
+    if(cancel)cancel.disabled=workerCancelling||workerSubmitting||!workerObserved?.job?.jobId||!["running","starting","result_ready"].includes(workerObserved?.status)||cancelledWorkerJobs.has(workerObserved.job.jobId);
+    if(workerCancelling)$("workerStart").disabled=true;
   }
   function scheduleWorker(ms=2500){
     clearTimeout(workerTimer);workerTimer=null;
@@ -271,7 +276,7 @@
     scheduleWorker(delay);
   }
   async function refreshWorkerStatus(){
-    try{const response=await AuditWorker.status();$("workerStatus").textContent=`Extension พร้อมใช้งาน · ${workerStateLabel(response.state)}`;return response.state;}
+    try{const response=await AuditWorker.status();workerObserved=response.state;updateWorkerControls();$("workerStatus").textContent=`Extension พร้อมใช้งาน · ${workerStateLabel(response.state)}`;return response.state;}
     catch(error){$("workerStatus").textContent="ยังไม่พบ Extension รุ่น Worker";throw error;}
   }
   function renderSheetSyncSummary(summary){
@@ -292,9 +297,31 @@
   async function runWorkerStep(){
     if(!workerRunning||workerStepBusy||workerStarting||workerResetting)return;
     if(workerRetry&&workerRetry.nextAt>Date.now()){scheduleWorker();return;}
+    const epoch=workerEpoch;
     workerStepBusy=true;updateWorkerControls();
     try{
       const state=await refreshWorkerStatus();
+      if(epoch!==workerEpoch||workerCancelling||!workerRunning)return;
+      // Confirm exact central job state even after refresh / reconnect, before
+      // submitting or acknowledging a result. Never discard a completed run.
+      if(state?.job?.jobId&&["running","starting","result_ready"].includes(state.status)){
+        const jobId=state.job.jobId;
+        const central=await AuditApi.workerJobState(jobId);
+        if(epoch!==workerEpoch||workerCancelling||!workerRunning)return;
+        if(central.cancelled||central.status==="cancelled"){
+          cancelledWorkerJobs.add(jobId);
+          workerClaimed=null;
+          if(state.status==="result_ready"){
+            await AuditWorker.acknowledge(jobId);
+            workerObserved=null;
+            stopWorker("ยกเลิกงานแล้ว · ละทิ้งผลที่ส่งกลับมาจาก Extension โดยไม่ส่งเข้าระบบกลาง");
+          }else{
+            stopWorker("ยกเลิกงานในระบบกลางแล้ว · Extension ยังตรวจอยู่และผลจะไม่ถูกบันทึก · เมื่อเครื่องตรวจจบ กดเปิดเครื่องตรวจเพื่อเคลียร์ผลเดิม");
+          }
+          void loadQueueOverview().catch(()=>{});
+          return;
+        }
+      }
       if(workerClaimed&&(state?.status==="running"||state?.status==="starting"||state?.status==="result_ready")&&state.job?.jobId===workerClaimed.job_id)workerClaimed=null;
       if(workerRetry&&(state?.status!=="result_ready"||state.job?.jobId!==workerRetry.jobId)){
         stopWorker("ผลตรวจที่รอส่งซ้ำเปลี่ยนสถานะ · หยุดไว้เพื่อป้องกันการรับงานใหม่โดยไม่ยืนยันผล","error");return;
@@ -316,11 +343,15 @@
         if(workerStopRequested&&workerRetry){stopWorker("หยุดแล้ว · ผลเดิมยังรอส่งใน Extension");return;}
         setWorkerMessage(workerRetry?`กำลังส่งผลเดิมซ้ำครั้งที่ ${workerRetry.attempts} และยืนยัน Main Data…`:"กำลังส่งผลตรวจและยืนยันข้อมูลใน Main Data…");
         let submission;
+        if(epoch!==workerEpoch||workerCancelling||!workerRunning)return;
+        workerSubmitting=true;updateWorkerControls();
         try{submission=await AuditApi.submitResult(state.job.jobId,state.result);}
         catch(error){
+          if(String(error?.message)==="job_cancelled"){cancelledWorkerJobs.add(state.job.jobId);await AuditWorker.acknowledge(state.job.jobId);workerObserved=null;stopWorker("ยกเลิกงานแล้ว · ไม่ส่งผลเข้าระบบกลาง");void loadQueueOverview().catch(()=>{});return;}
           if(OOEAuth.isSessionError(error))throw error;
           handlePendingSubmission(state,error,false);return;
-        }
+        }finally{workerSubmitting=false;updateWorkerControls();}
+        if(epoch!==workerEpoch||workerCancelling||!workerRunning)return;
         if(!submission?.runId){handlePendingSubmission(state,new Error("ยังไม่ได้รับการยืนยัน Run ID จากระบบกลาง"),false);return;}
         const sync=submission.sheetSync;
         const verified=sync?.ok===true&&sync?.verified===true&&sync?.liveSheetVerified===true;
@@ -348,7 +379,9 @@
       // next course. Never let a Sheet/network failure stop audit claims.
       try{await serviceSheetQueue();}catch(error){if(OOEAuth.isSessionError(error))throw error;}
       if(workerStopRequested){stopWorker("หยุดแล้ว");return;}
+      if(epoch!==workerEpoch||workerCancelling||!workerRunning)return;
       const claimed=workerClaimed?{job:workerClaimed}:await AuditApi.claimJob();
+      if(epoch!==workerEpoch||workerCancelling||!workerRunning){if(claimed.job)workerClaimed=claimed.job;return;}
       if(!claimed.job){
         await loadQueueOverview();
         if(Number(queueOverviewData?.outstanding||0)>0){setWorkerMessage("ยังมีงานค้างในคิว · รอเครื่องตรวจหรือสิทธิ์รับงานกลับคืน");scheduleWorker(15000);return;}
@@ -398,6 +431,33 @@
     workerStopRequested=true;updateWorkerControls();
     if(workerRetry&&!workerStepBusy){stopWorker("หยุดแล้ว · ผลเดิมยังรอส่งใน Extension");return;}
     setWorkerMessage("รับคำสั่งแล้ว · จะหยุดหลังวิชาปัจจุบันหรือการส่งผลครั้งนี้เสร็จ");
+  }
+  async function cancelCurrentWorkerJob(){
+    if(workerCancelling||workerSubmitting)return;
+    const state=workerObserved;
+    const jobId=state?.job?.jobId;
+    if(!jobId||!["running","starting","result_ready"].includes(state.status))return;
+    const label=state.job.courseCode||state.job.courseId||"รายวิชา";
+    if(!confirm(uiText("ยกเลิกการตรวจ "+label+" โดยไม่บันทึกผลรอบนี้? ผลเดิมไม่เปลี่ยนแปลง เครื่องตรวจ Chrome อาจยังทำงานจนจบ")))return;
+    workerCancelling=true;
+    workerEpoch++;
+    workerRunning=false;workerStopRequested=false;workerRetry=null;
+    clearTimeout(workerTimer);workerTimer=null;updateWorkerControls();
+    try{
+      const outcome=await AuditApi.cancelRunningJob(jobId);
+      if(!outcome?.cancelled||outcome.jobId!==jobId)throw new Error("ระบบกลางยังไม่ยืนยันการยกเลิก");
+      cancelledWorkerJobs.add(jobId);workerClaimed=null;
+      const current=await refreshWorkerStatus().catch(()=>null);
+      if(current?.job?.jobId===jobId&&current.status==="result_ready"){
+        await AuditWorker.acknowledge(jobId);
+        workerObserved=null;
+      }
+      setWorkerProgress(0,"ยกเลิกงาน "+label+" ในระบบกลางแล้ว",false);
+      setWorkerMessage("ยกเลิกงาน "+label+" แล้ว · ไม่บันทึกผลรอบนี้ · ผลเดิมยังอยู่ · Chrome อาจยังตรวจจนจบ");
+      await loadQueueOverview();
+    }catch(error){
+      setWorkerMessage("พักการส่งผลแล้ว · ยังยืนยันการยกเลิกไม่ได้: "+String(error.message||error),"error");
+    }finally{workerCancelling=false;updateWorkerControls();}
   }
   async function startWorker(){
     if(workerRunning||workerStepBusy||workerStarting||workerResetting)return;
@@ -775,6 +835,7 @@
   });
   $("workerStart").addEventListener("click",startWorker);
   $("workerStop").addEventListener("click",requestWorkerStop);
+  $("workerCancelCurrent")?.addEventListener("click",cancelCurrentWorkerJob);
   $("workerReset").addEventListener("click",resetWorkerPanel);
   $("accessForm").addEventListener("submit",async event=>{
     event.preventDefault();
