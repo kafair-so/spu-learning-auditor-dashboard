@@ -17,6 +17,30 @@
     return [...new Set([...prefixed,...lines.filter(line=>nameLine.test(line)&&!nameNoise.test(line))])];
 
   }
+  // Moodle heading labels are frequently authored as images with empty alt
+  // text. The filename is a context hint only, not proof of an instructor,
+  // contact or portrait. Never trust an arbitrary URL path as a heading.
+  function visualContactHeading(image){
+    const candidates=[image.label,image.node?.currentSrc,image.node?.src,image.sourceUrl].filter(Boolean);
+    return candidates.some(value=>{
+      let label=String(value).split(/[?#]/)[0].split("/").at(-1)||"";
+      try{label=decodeURIComponent(label);}catch{}
+      label=label.replace(/\.(?:png|jpe?g|webp|gif|svg)$/i,"").replace(/[_-]+/g," ").trim();
+      return /^(?:การติดต่อ(?:สื่อสาร)?|ช่องทาง(?:การ)?ติดต่อ(?:ผู้สอน|อาจารย์)?|ติดต่อ(?:ผู้สอน|อาจารย์)|communication|contact(?: information| details| channels)?|instructor contact|line group)(?:\s*\(\d+\))?$/i.test(label);
+    });
+  }
+  const inlineInstructorRole=/(?:^|[\s:：])(?:อาจารย์|อ\.|ผศ\.|รศ\.|ศ\.|ดร\.|Dr\.?|Prof\.?)\s*[\p{L}]/iu;
+  function localEvidence(r){
+    const valid=(r.images||[]).filter(i=>i.candidate===true&&!unrelated.test(i.label||""));
+    const names=contextualNames(r.text||"");
+    const distinctNames=[...new Map(names.map(n=>[compact(n),n])).values()];
+    const heading=valid.some(visualContactHeading);
+    const role=inlineInstructorRole.test(r.text||"");
+    const portraits=valid.filter(i=>i.face===true&&i.qr!==true);
+    const contacts=valid.filter(i=>i.qr===true);
+    return {heading,role,names:distinctNames,portraits,contacts,
+      corroborated:distinctNames.length===1&&portraits.length===1&&contacts.length>0&&(heading||role||communication.test(r.text||""))};
+  }
   function qrContact(raw){
     try{
       const u=new URL(raw);
@@ -44,9 +68,10 @@
     const rows=regions.map(r=>{
       const text=clean([r.text,r.ocrText].filter(Boolean).join("\n")), title=clean(r.title), images=(r.images||[]).filter(i=>i.candidate===true);
       const matched=nameMatches(text), explicit=!unrelated.test(title)&&(teacher.test(text)||teacher.test(title)||(contextualContact(text)&&contactKinds(text,r.links||[]).length>0));
-      const comm=communication.test(text)||communication.test(title)||r.communication===true;
-      const named=contextualNames(text);
-      return {...r,text,title,images,matched,explicit,comm,named,roleNamed:rolePrefix.test(text)&&named.length>0,contacts:contactKinds(text,r.links||[])};
+      const local=localEvidence({...r,text,images});
+      const comm=communication.test(text)||communication.test(title)||r.communication===true||local.heading;
+      const named=local.names;
+      return {...r,text,title,images,matched,explicit,comm,named,local,roleNamed:(rolePrefix.test(text)||local.role)&&named.length>0,contacts:contactKinds(text,r.links||[])};
     });
     const result={names:[],contactChannels:[],expectedInstructorMatches:[],hasIntroductionImage:false,hasInstructorPhoto:false,identityComplete:false,contactComplete:false,scanMode,reviewStatus:"incomplete_evidence",provenance:{names:[],photos:[],contacts:[],uncertain:[],rejected:[]}};
     let best=null;
@@ -56,10 +81,12 @@
       // Only neighboring authored labels inside the same introductory section.
       // Never attach a name, portrait or social link elsewhere in the course.
       const eligible=r=>!unrelated.test(r.title)&&!unrelatedRole.test(r.text)&&r.unrelated!==true;
-      const cluster=rows.filter((r,j)=>eligible(r)&&r.section===anchor.section&&(j===k||Math.abs(j-k)<=4||anchor.blockKey&&r.blockKey===anchor.blockKey));
+      // A fully corroborated same-label triad is stronger than neighboring
+      // unrelated lesson labels. Do not merge their names or faces.
+      const cluster=anchor.local.corroborated?[anchor]:rows.filter((r,j)=>eligible(r)&&r.section===anchor.section&&(j===k||Math.abs(j-k)<=4||anchor.blockKey&&r.blockKey===anchor.blockKey));
       const localNames=[...new Set(cluster.flatMap(r=>r.matched.length?r.matched:(r.explicit||r.roleNamed||r.comm)?r.named:[]).map(compact))];
       const uniqueExpected=expected.length===1&&cluster.some(r=>r.matched.length===1);
-      if(uniqueExpected&&localNames.length<=1){
+      if(!anchor.local.corroborated&&uniqueExpected&&localNames.length<=1){
         for(const r of rows){
           if(cluster.includes(r)||!eligible(r)||r.named.some(n=>compact(n)!==compact(expected[0])))continue;
           if(r.matched.length===1&&(r.banner||r.explicit||r.comm||r.roleNamed))cluster.push(r);
@@ -95,7 +122,7 @@
     if(best.uncertain)result.provenance.uncertain=[{location,sourceType:"intro_candidate",evidenceText:"พบหลักฐานในบริบทข้อมูลผู้สอน: "+[best.candidate?"รูปประกอบ":null,best.names.length?"ชื่อ":null,best.channels.length?"ช่องทางติดต่อ":null,best.contactHint?"ข้อความ QR":null].filter(Boolean).join(" · "),decisionReason:"manual_verify_photo_name_contact"}];
     return result;
   }
-  globalThis.SpuGrInstructorContext={evaluate,contactKinds,compact,qrContact};
+  globalThis.SpuGrInstructorContext={evaluate,contactKinds,compact,qrContact,visualContactHeading,localEvidence};
   if(typeof chrome==="undefined"||!chrome.runtime?.onMessage||typeof document==="undefined")return;
   const within=(task,ms)=>Promise.race([Promise.resolve().then(task).catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),ms))]);
   function authoredRegions(){
@@ -125,9 +152,10 @@
         }).slice(0,24).map(img=>({node:img,candidate:true,label:clean([img.alt,img.title,img.getAttribute("aria-label")].join(" ")),qr:false,face:false}));
         const previous=found.at(-1);
         const sectionKey=String(section.id||idx);
-        const starts=teacher.test(text)||communication.test(text)||teacher.test(title)||communication.test(title);
+        const imageHeading=images.some(visualContactHeading);
+        const starts=teacher.test(text)||communication.test(text)||teacher.test(title)||communication.test(title)||imageHeading;
         const blockKey=starts?sectionKey+":"+found.length:previous?.section===sectionKey?previous.blockKey:sectionKey+":"+found.length;
-        if(text||images.length)found.push({section:sectionKey,title,text,links,images,blockKey,communication:starts&&communication.test(text+"\n"+title)||previous?.section===sectionKey&&previous?.blockKey===blockKey&&previous.communication});
+        if(text||images.length)found.push({section:sectionKey,title,text,links,images,blockKey,communication:imageHeading||starts&&communication.test(text+"\n"+title)||previous?.section===sectionKey&&previous?.blockKey===blockKey&&previous.communication});
       }
     }
     const header=document.querySelector("#page-header");
@@ -203,7 +231,7 @@
     const initial=regions.flatMap((r,i)=>r.images.map(image=>({r,i,image})));
     const hasContext=({r,i})=>regions.some((other,j)=>other.section===r.section&&Math.abs(i-j)<=2
       &&(teacher.test(other.text)||teacher.test(other.title)||communication.test(other.text)||communication.test(other.title)||rolePrefix.test(other.text)||String(expected||"").split(/[,;/]/).some(n=>compact(n).length>=5&&compact(other.text).includes(compact(n)))));
-    const priority=({r,i,image})=>Number(hasContext({r,i})||communication.test(r.text)||communication.test(r.title))*10+Number(r.banner)*6+Number(rolePrefix.test(r.text))*5+Number(photoLabel.test(image.label))*8;
+    const priority=({r,i,image})=>Number(hasContext({r,i})||r.communication||communication.test(r.text)||communication.test(r.title))*10+Number(r.banner)*6+Number(rolePrefix.test(r.text))*5+Number(photoLabel.test(image.label))*8;
     const picks=initial.sort((a,b)=>priority(b)-priority(a)).slice(0,24);
     const diagnostics=[];
     for(let offset=0;offset<picks.length&&Date.now()<deadline-22000;offset+=4){
@@ -270,7 +298,7 @@
     evidence.targetedOcrStatus=ocrStatus;evidence.contextRegionCount=regions.length;evidence.imageCandidateCount=initial.length;evidence.imageInspectionLimit=picks.length;
     evidence.diagnostics=[...new Set(diagnostics)];
     evidence.regionDiagnostics=regions.map(region=>({
-      location:region.title||region.section,hasTeacherContext:teacher.test(region.text)||teacher.test(region.title),
+      location:region.title||region.section,hasTeacherContext:teacher.test(region.text)||teacher.test(region.title),hasVisualContactHeading:region.images.some(visualContactHeading),hasInlineInstructorRole:inlineInstructorRole.test(region.text),sameBlockCorroborated:localEvidence(region).corroborated,
       imageCount:region.images.length,nameCandidates:contextualNames(region.text),contacts:contactKinds(region.text,region.links)
     }));
     evidence.imageRegions=picks.map(({r,image})=>({location:r.title,source:r.banner?"course_banner":"intro_image",facePresent:!!image.face,faceSource:image.faceSource||"",sourceUrl:image.node.currentSrc||image.node.src||"",contactQr:!!image.qr,qrSource:image.qrSource||"",imageContext:!!image.sameImageContext}));
