@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "SPU Learning Auditor — DL 0.13.40 Trial",
-  "version": "0.13.40",
-  "description": "DL 1/2569 GR trial with Dashboard worker connection and evidence reporting.",
+  "name": "SPU Learning Auditor — DL 0.13.41 Trial",
+  "version": "0.13.41",
+  "description": "DL GR 1/2569 instructor evidence detection trial; local OCR, portrait presence and QR verification.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -76,7 +76,7 @@
     "https://*.gamma.app/*"
   ],
   "action": {
-    "default_title": "DL 0.13.40 Trial — Dashboard",
+    "default_title": "DL 0.13.41 Trial — Dashboard",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",
@@ -104,6 +104,7 @@
         "content.js",
         "vendor/pico.js",
         "instructor-face.js",
+        "vendor/jsQR.js",
         "gr-instructor-context.js"
       ]
     },
