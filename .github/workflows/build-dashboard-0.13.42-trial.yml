@@ -1,0 +1,81 @@
+name: Build DL 0.13.42 instructor trial
+on:
+  push:
+    branches: [dl-0.13.42-instructor-fusion]
+    paths:
+      - .github/workflows/build-dashboard-0.13.42-trial.yml
+      - release-src/dashboard-0.13.40/**
+      - release-tools/test-dashboard-0.13.42-instructor.mjs
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild from verified 0.13.39 release and latest 0.13.40 overlay
+        run: |
+          python - <<'PY'
+          import pathlib, hashlib, json, zipfile, io, re, shutil
+          P=pathlib.Path
+          root=P("downloads/dashboard/0.13.39")
+          manifest=json.loads((root/"release.json").read_text())
+          parts=sorted((root/"parts").glob("extension-0.13.39.part*"),key=lambda p:int(re.search(r"part(\d+)$",p.name)[1]))
+          data=b"".join(p.read_bytes() for p in parts)
+          assert len(parts)==24 and len(data)==9330641
+          assert hashlib.sha256(data).hexdigest().upper()=="046E50F1CA0D2C03991DC8D09F617691CB8F0B8D3DF88EDA5E2C53D814B0533B"
+          build=P("build/dashboard-0.13.42")
+          build.mkdir(parents=True,exist_ok=True)
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              assert z.testzip() is None
+              z.extractall(build)
+          overlay=P("release-src/dashboard-0.13.40")
+          for path in overlay.rglob("*"):
+              if path.is_file() and path.name!=".ready":
+                  dest=build/path.relative_to(overlay)
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copy2(path,dest)
+          m=json.loads((build/"manifest.json").read_text())
+          assert m["version"]=="0.13.42"
+          for entry in m["content_scripts"]:
+              for file in entry["js"]: assert (build/file).is_file(), file
+          assert (build/m["background"]["service_worker"]).is_file()
+          for entry in m["web_accessible_resources"]:
+              for file in entry["resources"]: assert (build/file).is_file(),file
+          P("build/dashboard-0.13.40").symlink_to("dashboard-0.13.42",target_is_directory=True)
+          PY
+      - name: Validate syntax and prior regression tests
+        run: |
+          set -euo pipefail
+          for f in build/dashboard-0.13.42/*.js; do node --check "$f"; done
+          node release-tools/test-dashboard-0.13.42-instructor.mjs
+          node release-tools/test-dashboard-0.13.40-instructor.mjs
+          node release-tools/test-dashboard-0.13.40.mjs
+          node release-tools/test-dashboard-0.13.40-bridge.mjs
+      - name: Package installable trial ZIP
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib, zipfile, json
+          build=Path("build/dashboard-0.13.42")
+          zip_path=Path("SPU-Learning-Auditor-Dashboard-0.13.42.zip")
+          with zipfile.ZipFile(zip_path,"w",zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p in sorted(build.rglob("*")):
+                  if p.is_file():z.write(p,p.relative_to(build).as_posix())
+          with zipfile.ZipFile(zip_path) as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("manifest.json"))["version"]=="0.13.42"
+              assert "vendor/jsQR.js" in z.namelist()
+          digest=hashlib.sha256(zip_path.read_bytes()).hexdigest()
+          Path("SHA256SUMS.txt").write_text(digest+"  "+zip_path.name+"\n")
+          print(zip_path.name,zip_path.stat().st_size,digest)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DL-0.13.42-instructor-fusion
+          path: |
+            SPU-Learning-Auditor-Dashboard-0.13.42.zip
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
