@@ -367,7 +367,7 @@
           const current=await refreshWorkerStatus().catch(()=>null);
           if(current?.status!=="idle"){workerRetry=null;setWorkerMessage("ระบบกลางเก็บผลแล้ว · กำลังรอ Extension ตอบรับอีกครั้ง","error");scheduleWorker(15000);return;}
         }
-        workerRetry=null;
+        workerRetry=null;workerObserved=null;updateWorkerControls();
         processedThisSession++;
         void Promise.allSettled([loadResults(),loadQueueOverview()]);
         setWorkerProgress(100,`ส่งผล ${state.job.courseCode||state.job.courseId} เข้าระบบกลางแล้ว`,true,"ตรวจครบทุกองค์ประกอบแล้ว");
