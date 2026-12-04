@@ -43,5 +43,5 @@ let u=make(active);await u.cancel();check(u.calls.some(x=>x[0]==="cancel"&&x[1]=
 u=make({...active,status:"result_ready",result:{group:"GR"}});await u.cancel();check(u.calls.some(x=>x[0]==="ack"),"discard only result ready");check(!u.calls.some(x=>x[0]==="submit"),"no submit on cancel");
 u=make(active,"cancelled",false);await u.cancel();check(u.running&&!u.calls.length,"confirmation decline");
 u=make({...active,status:"result_ready",result:{group:"GR"}});await u.step();check(u.calls.some(x=>x[0]==="ack")&&!u.calls.some(x=>x[0]==="submit"),"reconnect discard canceled result");
-u=make(active);await u.step();check(!u.running&&!u.calls.some(x=>x[0]==="ack"),"do not falsely ack active scan");
+u=make(active);await u.step();check(u.running&&!u.calls.some(x=>x[0]==="ack"),"wait for cancelled active scan without falsely acknowledging it");
 console.log(uiCount+" cancellation UI assertions passed (mock I/O)");
