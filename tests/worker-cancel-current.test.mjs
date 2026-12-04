@@ -23,3 +23,25 @@ t=make("running","GR","cancelled");assert((await t.api.cancelRunningJob({},"j"))
 return count;
 })();
 console.log(`${assertions} cancellation API assertions passed`);
+
+
+const ui=fs.readFileSync("audit-review.js","utf8");
+const cancelSource=ui.slice(ui.indexOf("  async function cancelCurrentWorkerJob()"),ui.indexOf("  async function startWorker()"));
+const stepSource=ui.slice(ui.indexOf("  async function runWorkerStep()"),ui.indexOf("  function stopWorker("));
+let uiCount=0;
+const check=(v,m)=>{if(!v)throw Error(m);uiCount++;};
+const make=(state,central="cancelled",ok=true)=>{
+  let calls=[],workerObserved=state,workerCancelling=false,workerSubmitting=false,workerEpoch=0,workerRunning=true,workerStopRequested=false,workerRetry=null,workerTimer=null,workerClaimed=null,workerStepBusy=false,workerStarting=false,workerResetting=false,processedThisSession=0;
+  const cancelledWorkerJobs=new Set(),confirm=()=>ok,uiText=x=>x,clearTimeout=()=>{},updateWorkerControls=()=>{},setWorkerProgress=()=>{},setWorkerMessage=(msg)=>calls.push(["message",msg]),loadQueueOverview=async()=>{},scheduleWorker=()=>{},refreshWorkerStatus=async()=>workerObserved,stopWorker=msg=>{workerRunning=false;calls.push(["stop",msg])};
+  const AuditApi={cancelRunningJob:async id=>{calls.push(["cancel",id]);return {cancelled:true,jobId:id}},workerJobState:async id=>({status:central,cancelled:central==="cancelled"}),submitResult:async()=>{calls.push(["submit"]);throw Error("unexpected submit")}};
+  const AuditWorker={acknowledge:async id=>{calls.push(["ack",id]);}};
+  const OOEAuth={isSessionError:()=>false};
+  return {cancel:eval("("+cancelSource.trim()+")"),step:eval("("+stepSource.trim()+")"),calls, get running(){return workerRunning}};
+};
+const active={status:"running",job:{jobId:"j",courseCode:"IAI239"}};
+let u=make(active);await u.cancel();check(u.calls.some(x=>x[0]==="cancel"&&x[1]==="j"),"target job");check(!u.running,"pause");check(!u.calls.some(x=>x[0]==="ack"||x[0]==="submit"),"no ack while still running");
+u=make({...active,status:"result_ready",result:{group:"GR"}});await u.cancel();check(u.calls.some(x=>x[0]==="ack"),"discard only result ready");check(!u.calls.some(x=>x[0]==="submit"),"no submit on cancel");
+u=make(active,"cancelled",false);await u.cancel();check(u.running&&!u.calls.length,"confirmation decline");
+u=make({...active,status:"result_ready",result:{group:"GR"}});await u.step();check(u.calls.some(x=>x[0]==="ack")&&!u.calls.some(x=>x[0]==="submit"),"reconnect discard canceled result");
+u=make(active);await u.step();check(!u.running&&!u.calls.some(x=>x[0]==="ack"),"do not falsely ack active scan");
+console.log(uiCount+" cancellation UI assertions passed (mock I/O)");
