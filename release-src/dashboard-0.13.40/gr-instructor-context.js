@@ -72,7 +72,7 @@
       const channels=[...new Set(cluster.flatMap(r=>r.contacts))];
       const images=cluster.flatMap(r=>r.images.map(i=>({...i,location:r.title||r.section})));
       if(images.some(i=>i.qr===true&&(i.sameImageContext||qrText.test(text)||contextualContact(text)||contextual&&names.length===1))&&!channels.includes("QR Code"))channels.push("QR Code");
-      const portrait=images.find(i=>!unrelated.test(i.label||"")&&i.qr!==true&&(i.face===true&&(i.sameImageContext||contextual&&!ambiguous&&names.length===1||!i.banner&&anchor.explicit&&channels.some(c=>c!=="QR Code"))||photoLabel.test(i.label||"")&&!i.faceRejected));
+      const portrait=images.find(i=>!unrelated.test(i.label||"")&&(i.qr!==true||i.sameImageContext===true)&&(i.face===true&&(i.sameImageContext||contextual&&!ambiguous&&names.length===1||!i.banner&&anchor.explicit&&channels.some(c=>c!=="QR Code"))||photoLabel.test(i.label||"")&&!i.faceRejected));
       const candidate=images.length>0;
       const contactHint=qrText.test(text);
       // QR text alone is not proof of a usable contact. A generic image is
@@ -152,12 +152,53 @@
     }
     return found.slice(0,250);
   }
+  // All pixel processing stays inside the extension. A QR value is used only
+  // for contact classification, never opened or written to logs.
+  function localQr(node){
+    if(typeof globalThis.jsQR!=="function")return {status:"unavailable",codes:[]};
+    try{
+      const w=node.naturalWidth||node.width,h=node.naturalHeight||node.height;
+      if(!w||!h)return {status:"unavailable",codes:[]};
+      const rects=[[0,0,w,h]];
+      if(w/h>2.2)rects.push([0,0,Math.ceil(w*.55),h],[Math.floor(w*.45),0,Math.ceil(w*.55),h]);
+      if(h/w>2.2)rects.push([0,0,w,Math.ceil(h*.55)],[0,Math.floor(h*.45),w,Math.ceil(h*.55)]);
+      for(const [x,y,cw,ch] of rects){
+        const ratio=Math.min(2,1200/Math.max(cw,ch));
+        const canvas=document.createElement("canvas");
+        canvas.width=Math.max(1,Math.round(cw*ratio));canvas.height=Math.max(1,Math.round(ch*ratio));
+        const ctx=canvas.getContext("2d",{willReadFrequently:true});
+        ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(node,x,y,cw,ch,0,0,canvas.width,canvas.height);
+        const decoded=globalThis.jsQR(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height,{inversionAttempts:"attemptBoth"});
+        if(decoded?.data)return {status:"complete",codes:[{rawValue:decoded.data}]};
+      }
+      return {status:"complete",codes:[]};
+    }catch(error){return {status:"unavailable",codes:[],reason:error?.name==="SecurityError"?"qr_pixels_inaccessible":"qr_decode_error"};}
+  }
+  function preparedImage(node){
+    try{
+      const w=node.naturalWidth,h=node.naturalHeight;
+      const ratio=Math.min(2,2000/Math.max(w,h));
+      const canvas=document.createElement("canvas");
+      canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));
+      const ctx=canvas.getContext("2d",{willReadFrequently:true});
+      ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(node,0,0,canvas.width,canvas.height);
+      const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+      for(let i=0;i<pixels.data.length;i+=4){
+        const gray=Math.round((pixels.data[i]*.299+pixels.data[i+1]*.587+pixels.data[i+2]*.114-128)*1.18+128);
+        pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=Math.max(0,Math.min(255,gray));
+      }
+      ctx.putImageData(pixels,0,0);
+      return canvas;
+    }catch{return null;}
+  }
   async function scan(expected){
     const regions=authoredRegions();
     if(regions===null)return {ok:false,error:"ไม่พบโครงสร้างส่วนแนะนำรายวิชา"};
     let evidence=evaluate(regions,expected);
     if(evidence.reviewStatus==="evidence_found")return {ok:true,instructorEvidence:evidence};
-    const deadline=Date.now()+33500;
+    const deadline=Date.now()+55000;
     const bounded=(task,max)=>within(task,Math.max(0,Math.min(max,deadline-Date.now())));
     const initial=regions.flatMap((r,i)=>r.images.map(image=>({r,i,image})));
     const hasContext=({r,i})=>regions.some((other,j)=>other.section===r.section&&Math.abs(i-j)<=2
@@ -165,20 +206,28 @@
     const priority=({r,i,image})=>Number(hasContext({r,i})||communication.test(r.text)||communication.test(r.title))*10+Number(r.banner)*6+Number(rolePrefix.test(r.text))*5+Number(photoLabel.test(image.label))*8;
     const picks=initial.sort((a,b)=>priority(b)-priority(a)).slice(0,24);
     const diagnostics=[];
-    for(let offset=0;offset<picks.length&&Date.now()<deadline-3500;offset+=4){
+    for(let offset=0;offset<picks.length&&Date.now()<deadline-22000;offset+=4){
     await Promise.all(picks.slice(offset,offset+4).map(async({image,r})=>{
       const node=image.node;
       if(!node.complete||!node.naturalWidth)await bounded(()=>node.decode(),1400);
       if(!node.naturalWidth){diagnostics.push("image_unavailable");return;}
-      const [codes,nativeFaces]=await Promise.all([
+      const [nativeCodes,nativeFaces]=await Promise.all([
         typeof BarcodeDetector==="undefined"?null:bounded(()=>new BarcodeDetector({formats:["qr_code"]}).detect(node),1600),
         typeof FaceDetector==="undefined"?null:bounded(()=>new FaceDetector({fastMode:true,maxDetectedFaces:2}).detect(node),1600)
       ]);
+      let codes=nativeCodes;
+      image.qrSource=Array.isArray(codes)&&codes.length?"browser_barcode_detector":"";
+      if(!Array.isArray(codes)||!codes.length){
+        const local=localQr(node);
+        if(local.status==="complete"){codes=local.codes;image.qrSource=codes.length?"local_jsqr":"";}
+        else diagnostics.push(local.reason||"qr_detector_unavailable");
+      }
       image.qr=Array.isArray(codes)&&codes.some(code=>qrContact(code.rawValue));
+      image.qrDecoded=Array.isArray(codes)&&codes.length>0;
       if(codes?.length&&!image.qr)diagnostics.push("qr_destination_unverified");
       let faces=nativeFaces;
       image.faceSource=Array.isArray(faces)?"browser_face_detector":"";
-      if(!Array.isArray(faces)&&globalThis.SpuInstructorFace?.detect){
+      if((!Array.isArray(faces)||faces.length===0)&&!image.qrDecoded&&globalThis.SpuInstructorFace?.detect){
         const local=await bounded(()=>globalThis.SpuInstructorFace.detect(node),2500);
         if(local?.status==="complete"){faces=local.faces;image.faceSource=local.source;}
         else diagnostics.push(local?.reason||"face_detector_unavailable");
@@ -196,11 +245,15 @@
     let ocrStatus="not_needed";
     for(const pick of picks){
       if(evidence.reviewStatus==="evidence_found")break;
+      if(pick.image.qrDecoded&&!pick.image.face&&!pick.r.banner)continue;
       if(Date.now()>=deadline-300){ocrStatus="timeout";break;}
       if(!readImage||!pick.image.node.naturalWidth){diagnostics.push("ocr_unavailable");continue;}
       const prior=await bounded(()=>readImage(pick.image.node),Math.min(12500,Math.max(1000,deadline-Date.now()-500)));
-      const read=prior?.status==="unavailable"&&deadline-Date.now()>4500
-        ? await bounded(()=>readImage(pick.image.node,{retry:true}),6500):prior;
+      let read=prior;
+      if((!prior||prior.status!=="read"||Number(prior.confidence)<55)&&deadline-Date.now()>8500){
+        const canvas=preparedImage(pick.image.node);
+        if(canvas)read=await bounded(()=>readImage(canvas,{retry:true,cacheKey:(pick.image.node.currentSrc||pick.image.node.src)+":prepared"}),8000)||prior;
+      }
       ocrStatus=read?.status==="read"?"complete":read?.status||"timeout";
       diagnostics.push("ocr_"+ocrStatus);
       if(read?.status==="read"&&Number(read.confidence)>=55){
@@ -214,13 +267,13 @@
     if(evidence.reviewStatus!=="evidence_found"&&(initial.length>picks.length||diagnostics.length||!regions.length)){
       evidence.reviewStatus="uncertain_evidence";
     }
-    evidence.targetedOcrStatus=ocrStatus;evidence.contextRegionCount=regions.length;
+    evidence.targetedOcrStatus=ocrStatus;evidence.contextRegionCount=regions.length;evidence.imageCandidateCount=initial.length;evidence.imageInspectionLimit=picks.length;
     evidence.diagnostics=[...new Set(diagnostics)];
     evidence.regionDiagnostics=regions.map(region=>({
       location:region.title||region.section,hasTeacherContext:teacher.test(region.text)||teacher.test(region.title),
       imageCount:region.images.length,nameCandidates:contextualNames(region.text),contacts:contactKinds(region.text,region.links)
     }));
-    evidence.imageRegions=picks.map(({r,image})=>({location:r.title,source:r.banner?"course_banner":"intro_image",facePresent:!!image.face,faceSource:image.faceSource||"",sourceUrl:image.node.currentSrc||image.node.src||"",contactQr:!!image.qr,imageContext:!!image.sameImageContext}));
+    evidence.imageRegions=picks.map(({r,image})=>({location:r.title,source:r.banner?"course_banner":"intro_image",facePresent:!!image.face,faceSource:image.faceSource||"",sourceUrl:image.node.currentSrc||image.node.src||"",contactQr:!!image.qr,qrSource:image.qrSource||"",imageContext:!!image.sameImageContext}));
     return {ok:true,instructorEvidence:evidence};
   }
   chrome.runtime.onMessage.addListener((msg,_sender,sendResponse)=>{
