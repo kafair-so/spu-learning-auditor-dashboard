@@ -27,8 +27,8 @@
   let instructorWorker;
   const instructorCache=new Map();
   globalThis.dlearningOcr = {
-    async readImage(image,{retry=false}={}){
-      const key=image.currentSrc||image.src;
+    async readImage(image,{retry=false,cacheKey=""}={}){
+      const key=cacheKey||image.currentSrc||image.src;
       if(!key)return {status:"unavailable"};
       if(!retry&&instructorCache.has(key))return instructorCache.get(key);
       const task=(async()=>{
