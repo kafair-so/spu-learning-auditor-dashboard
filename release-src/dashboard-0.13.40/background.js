@@ -2795,7 +2795,7 @@ async function scanGrInstructorContext(tabId, courseUrl, runId, baseEvidence, ex
   const startedAt=Date.now();
   await throwIfCancelled(runId);
   await chrome.storage.local.set({auditProgress:{current:0,total:0,label:"ตรวจหลักฐานผู้สอนเฉพาะบริบท: "+courseUrl,updatedAt:Date.now()}});
-  const response=await Promise.race([chrome.tabs.sendMessage(tabId,{type:"SCAN_GR_INSTRUCTOR_CONTEXT",expectedInstructor}).catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),38000))]);
+  const response=await Promise.race([chrome.tabs.sendMessage(tabId,{type:"SCAN_GR_INSTRUCTOR_CONTEXT",expectedInstructor}).catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),60000))]);
   if(response?.ok&&response.instructorEvidence){
     return {evidence:response.instructorEvidence,status:response.instructorEvidence.targetedOcrStatus==="timeout"?"context_ocr_timeout":"context_complete",elapsedMs:Date.now()-startedAt};
   }
