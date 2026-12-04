@@ -314,9 +314,16 @@
           if(state.status==="result_ready"){
             await AuditWorker.acknowledge(jobId);
             workerObserved=null;
-            stopWorker("ยกเลิกงานแล้ว · ละทิ้งผลที่ส่งกลับมาจาก Extension โดยไม่ส่งเข้าระบบกลาง");
+            if(epoch!==workerEpoch||workerCancelling||!workerRunning)return;
+            if(workerStopRequested){stopWorker("หยุดแล้ว · ละทิ้งผลของงานที่ยกเลิกโดยไม่ส่งเข้าระบบกลาง");return;}
+            setWorkerProgress(0,"ละทิ้งผลเก่าแล้ว · พร้อมรับงานใหม่",false);
+            setWorkerMessage("ละทิ้งผลของงานที่ยกเลิกแล้ว · กลับไปตรวจคิวใหม่");
+            scheduleWorker(0);
           }else{
-            stopWorker("ยกเลิกงานในระบบกลางแล้ว · Extension ยังตรวจอยู่และผลจะไม่ถูกบันทึก · เมื่อเครื่องตรวจจบ กดเปิดเครื่องตรวจเพื่อเคลียร์ผลเดิม");
+            if(workerStopRequested){stopWorker("หยุดแล้ว · งานเก่าถูกยกเลิกในระบบกลาง");return;}
+            setWorkerProgress(0,"รอเครื่องตรวจปล่อยงานเดิมที่ถูกยกเลิก",false);
+            setWorkerMessage("งานเดิมถูกยกเลิกแล้ว · ยังไม่ส่งผลและยังไม่รับงานใหม่จนกว่า Extension จะว่าง หากค้าง ให้รีเซ็ตสถานะงานเก่าใน Extension","error");
+            scheduleWorker(2500);
           }
           void loadQueueOverview().catch(()=>{});
           return;
