@@ -561,6 +561,41 @@ async function cancelQueuedJob(request, jobId) {
   return { cancelled:true, jobId:data.job_id, courseId:data.course_id };
 }
 
+// A running cancellation is an explicit, terminal queue action, not an
+// audit outcome. record_audit_result_v2 locks this same row and requires
+// running status, so only one of cancellation and result commit can win.
+async function workerJobState(request,jobId) {
+  await reviewer(request);
+  const {data,error}=await db.from("audit_jobs").select("job_id,course_id,status,last_error").eq("job_id",jobId).maybeSingle();
+  if(error)throw error;
+  if(!data)throw Object.assign(new Error("queue_job_not_found"),{status:404});
+  await assertGrCourse(data.course_id);
+  return {jobId:data.job_id,courseId:data.course_id,status:data.status,cancelled:data.status==="cancelled"};
+}
+async function cancelRunningJob(request,jobId) {
+  const actor=await reviewer(request);
+  const {data:job,error:findError}=await db.from("audit_jobs").select("job_id,course_id,status,job_key").eq("job_id",jobId).maybeSingle();
+  if(findError)throw findError;
+  if(!job)throw Object.assign(new Error("queue_job_not_found"),{status:404});
+  await assertGrCourse(job.course_id);
+  if(job.status==="cancelled")return {cancelled:true,jobId:job.job_id,courseId:job.course_id};
+  if(job.status!=="running")throw Object.assign(new Error(job.status==="completed"?"job_already_completed":"job_is_not_running"),{status:409});
+  const now=new Date().toISOString();
+  // Retire the deterministic key: bulk enqueue must create a new job ID,
+  // never reactivate an explicitly cancelled job with a stale worker result.
+  const {data,error}=await db.from("audit_jobs").update({
+    status:"cancelled",job_key:"cancelled:"+jobId,last_error:"running_cancelled_by:"+actor.email,
+    lease_expires_at:null,completed_at:now,updated_at:now
+  }).eq("job_id",jobId).eq("status","running").select("job_id,course_id").maybeSingle();
+  if(error)throw error;
+  if(!data){
+    const state=await workerJobState(request,jobId);
+    if(state.cancelled)return state;
+    throw Object.assign(new Error(state.status==="completed"?"job_already_completed":"queue_job_changed"),{status:409});
+  }
+  return {cancelled:true,jobId:data.job_id,courseId:data.course_id};
+}
+
 async function clearQueuedJobs(request) {
   const actor = await reviewer(request);
   const ids = await grCourseIds(false);
@@ -1260,6 +1295,7 @@ async function submitResult(request, jobId) {
   const retryExternalId = String(submittedPayload.auditId || submittedPayload.runId || "").trim();
   if (!retryExternalId) throw Object.assign(new Error("invalid_audit_result"),{status:400});
   if (jobMeta.status === "completed") return await recoverCompletedWorkerResult(jobMeta, retryExternalId, course);
+  if (jobMeta.status === "cancelled") throw Object.assign(new Error("job_cancelled"),{status:409});
   if (jobMeta.status !== "running") throw Object.assign(new Error("job_is_not_running"),{status:409});
   normalizeCloudAudioEvidence(submittedPayload);
   if (expectedCriteria.criteriaMode === "current" && submittedPayload.internalStatus !== "audit_failed") {
@@ -1280,6 +1316,10 @@ async function submitResult(request, jobId) {
   const externalId = String(payload.auditId || payload.runId || "").trim();
   const allowed = new Set(["pass", "needs_review", "has_content", "no_content", "audit_failed"]);
   if (!externalId || !course || !allowed.has(payload.internalStatus)) throw Object.assign(new Error("invalid_audit_result"), { status: 400 });
+  const {data:latestJob,error:latestJobError}=await db.from("audit_jobs").select("status").eq("job_id",jobId).single();
+  if(latestJobError)throw latestJobError;
+  if(latestJob.status==="cancelled")throw Object.assign(new Error("job_cancelled"),{status:409});
+  if(latestJob.status!=="running")throw Object.assign(new Error("job_is_not_running"),{status:409});
   const path = `evidence/${course}/${externalId}.json`;
   const bytes = new TextEncoder().encode(JSON.stringify(payload.evidenceSnapshot || {}));
   const { error: uploadError } = await db.storage.from("audit-evidence").upload(path, bytes, {
@@ -1341,6 +1381,10 @@ Deno.serve(async request => {
     }
     if (request.method === "GET" && parts.join("/") === "v1/admin/jobs/overview") {
       return respond(request, 200, await queueOverview(request), "private, no-store");
+    }
+    if (parts[0]==="v1"&&parts[1]==="admin"&&parts[2]==="jobs"&&parts.length===5){
+      if(request.method==="GET"&&parts[4]==="state")return respond(request,200,await workerJobState(request,parts[3]),"private, no-store");
+      if(request.method==="POST"&&parts[4]==="cancel-running")return respond(request,200,await cancelRunningJob(request,parts[3]),"private, no-store");
     }
     if (request.method === "DELETE" && parts.join("/") === "v1/admin/jobs") {
       return respond(request, 200, await clearQueuedJobs(request), "private, no-store");
