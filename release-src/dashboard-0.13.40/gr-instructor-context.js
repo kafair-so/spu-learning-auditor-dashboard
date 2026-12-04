@@ -2,6 +2,8 @@
   const clean = value => String(value || "").replace(/\u00a0/g," ").trim();
   const compact = value => clean(value).replace(/^(?:(?:นาย|นางสาว|นาง|น\.ส\.|อาจารย์|ผศ\.|รศ\.|ศ\.|ดร\.|อ\.|Mr\.?|Mrs\.?|Ms\.?|Dr\.?|Prof\.?)\s*)+/i,"").replace(/[^\p{L}\p{M}]/gu,"").toLowerCase();
   const teacher = /(?:^|\n)\s*(?:ข้อมูล(?:และแนะนำ)?ผู้สอน|แนะนำ(?:อาจารย์|ผู้สอน)|(?:รายชื่อ)?อาจารย์ผู้สอน|ผู้สอน(?:\s*[:：]|$)|instructor(?:s|\s+information)?(?:\s*[:：]|\s*$)|lecturer(?:s)?(?:\s*[:：]|\s*$)|teacher(?:\s*[:：]|\s*$)|line\s+group\s+qr\s+code\s+and\s+instructors)/im;
+  const communication = /การติดต่อ(?:สื่อสาร)?|ช่องทาง(?:การ)?ติดต่อ|ติดต่อ(?:อาจารย์|ผู้สอน)|(?:^|\n)\s*(?:communication|contact(?: information| details| channels)?|office hours|line group)(?:\s*[:：]|\s*$)/im;
+  const rolePrefix = /(?:^|\n)\s*(?:อาจารย์|อ\.|ผศ\.|รศ\.|ศ\.|ดร\.|Dr\.?|Prof\.?|Mr\.?|Mrs\.?|Ms\.?)\s*[\p{L}]/iu;
   const photoLabel = /รูป(?:ถ่าย)?(?:ของ)?\s*(?:อาจารย์|ผู้สอน)|ภาพ(?:ถ่าย)?(?:ของ)?\s*(?:อาจารย์|ผู้สอน)|(?:instructor|teacher|lecturer)\s+(?:photo|portrait)|(?:photo|portrait)\s+of\s+(?:the\s+)?(?:instructor|teacher|lecturer)/i;
   const qrText = /(?:qr\s*code|คิวอาร์|คิวอาโค้ด)/i;
   const namePattern = /(?:^|\n)\s*(?:SECTION\s+[A-Z]?\d+\s+)?((?:Ms\.?|Mrs\.?|Mr\.?|Dr\.?|Prof\.?)\s+[A-Z][a-zA-Z'-]{1,35}\s+[A-Z][a-zA-Z'-]{1,45})\b/gm;
@@ -21,7 +23,7 @@
       if(u.protocol==="mailto:")return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.pathname);
       if(u.protocol==="tel:")return u.pathname.replace(/\D/g,"").length>=8;
       if(u.protocol!=="https:"||u.username||u.password)return false;
-      if(u.hostname==="line.me")return /^\/R\/(?:ti\/p|nv)\/[^/]+/i.test(u.pathname);
+      if(u.hostname==="line.me")return /^\/(?:R\/)?(?:ti\/(?:p|g2|g)|nv)\/[^/]+/i.test(u.pathname);
       if(["lin.ee","m.me"].includes(u.hostname))return u.pathname.length>2;
       if(u.hostname==="teams.microsoft.com")return /^\/l\/(?:chat|meetup-join)\//i.test(u.pathname);
       return false;
@@ -42,28 +44,41 @@
     const rows=regions.map(r=>{
       const text=clean([r.text,r.ocrText].filter(Boolean).join("\n")), title=clean(r.title), images=(r.images||[]).filter(i=>i.candidate===true);
       const matched=nameMatches(text), explicit=!unrelated.test(title)&&(teacher.test(text)||teacher.test(title)||(contextualContact(text)&&contactKinds(text,r.links||[]).length>0));
-      return {...r,text,title,images,matched,explicit,contacts:contactKinds(text,r.links||[])};
+      const comm=communication.test(text)||communication.test(title)||r.communication===true;
+      const named=contextualNames(text);
+      return {...r,text,title,images,matched,explicit,comm,named,roleNamed:rolePrefix.test(text)&&named.length>0,contacts:contactKinds(text,r.links||[])};
     });
     const result={names:[],contactChannels:[],expectedInstructorMatches:[],hasIntroductionImage:false,hasInstructorPhoto:false,identityComplete:false,contactComplete:false,scanMode,reviewStatus:"incomplete_evidence",provenance:{names:[],photos:[],contacts:[],uncertain:[],rejected:[]}};
     let best=null;
     for(let k=0;k<rows.length;k++){
       const anchor=rows[k];
-      if(unrelated.test(anchor.title)||unrelatedRole.test(anchor.text)||!anchor.explicit&&!anchor.matched.length)continue;
+      if(unrelated.test(anchor.title)||unrelatedRole.test(anchor.text)||anchor.unrelated===true||!anchor.explicit&&!anchor.matched.length&&!anchor.comm&&!anchor.roleNamed)continue;
       // Only neighboring authored labels inside the same introductory section.
       // Never attach a name, portrait or social link elsewhere in the course.
-      const cluster=rows.filter((r,j)=>r.section===anchor.section&&Math.abs(j-k)<=2&&!unrelated.test(r.title)&&!unrelatedRole.test(r.text));
+      const eligible=r=>!unrelated.test(r.title)&&!unrelatedRole.test(r.text)&&r.unrelated!==true;
+      const cluster=rows.filter((r,j)=>eligible(r)&&r.section===anchor.section&&(j===k||Math.abs(j-k)<=4||anchor.blockKey&&r.blockKey===anchor.blockKey));
+      const localNames=[...new Set(cluster.flatMap(r=>r.matched.length?r.matched:(r.explicit||r.roleNamed||r.comm)?r.named:[]).map(compact))];
+      const uniqueExpected=expected.length===1&&cluster.some(r=>r.matched.length===1);
+      if(uniqueExpected&&localNames.length<=1){
+        for(const r of rows){
+          if(cluster.includes(r)||!eligible(r)||r.named.some(n=>compact(n)!==compact(expected[0])))continue;
+          if(r.matched.length===1&&(r.banner||r.explicit||r.comm||r.roleNamed))cluster.push(r);
+        }
+      }
       const text=cluster.map(r=>r.text).join("\n"), matched=[...new Set(cluster.flatMap(r=>r.matched))];
-      const names=[...new Set([...matched,...(anchor.explicit?[...[...text.matchAll(namePattern)].map(m=>m[1]),...contextualNames(text)]:[])])];
+      const contextual=anchor.explicit||anchor.comm||anchor.roleNamed||matched.length>0;
+      const names=[...new Map([...matched,...(contextual?[...[...text.matchAll(namePattern)].map(m=>m[1]),...contextualNames(text)]:[])].map(n=>[compact(n),n])).values()];
+      const ambiguous=names.length>1||expected.length>1&&matched.length!==1;
       const channels=[...new Set(cluster.flatMap(r=>r.contacts))];
       const images=cluster.flatMap(r=>r.images.map(i=>({...i,location:r.title||r.section})));
-      if(images.some(i=>i.qr===true&&(i.sameImageContext||qrText.test(text)||contextualContact(text)))&&!channels.includes("QR Code"))channels.push("QR Code");
-      const portrait=images.find(i=>!unrelated.test(i.label||"")&&(photoLabel.test(i.label||"")||i.face===true&&(i.sameImageContext||!i.banner&&anchor.explicit&&(names.length>0||channels.some(c=>c!=="QR Code")))));
+      if(images.some(i=>i.qr===true&&(i.sameImageContext||qrText.test(text)||contextualContact(text)||contextual&&names.length===1))&&!channels.includes("QR Code"))channels.push("QR Code");
+      const portrait=images.find(i=>!unrelated.test(i.label||"")&&i.qr!==true&&(i.face===true&&(i.sameImageContext||contextual&&!ambiguous&&names.length===1||!i.banner&&anchor.explicit&&channels.some(c=>c!=="QR Code"))||photoLabel.test(i.label||"")&&!i.faceRejected));
       const candidate=images.length>0;
       const contactHint=qrText.test(text);
       // QR text alone is not proof of a usable contact. A generic image is
       // not proof of a portrait. Keep actionable uncertainty for reviewer.
       const nameWaived=names.length===0&&Boolean(portrait)&&channels.some(c=>c!=="QR Code")&&anchor.explicit&&!anchor.banner&&!anchor.ocrText&&!portrait?.banner;
-      const complete=(names.length>0||nameWaived)&&channels.length>0&&Boolean(portrait);
+      const complete=!ambiguous&&(names.length>0||nameWaived)&&channels.length>0&&Boolean(portrait);
       const uncertain=!complete&&((candidate&&(names.length>0||channels.length>0||contactHint||anchor.explicit))||(names.length>0&&channels.length>0));
       const weight=complete?100:(uncertain?10:0)+Number(candidate)+Number(names.length>0)+Number(channels.length>0);
       if(!best||weight>best.weight)best={weight,anchor,cluster,names,matched,channels,images,portrait,candidate,complete,uncertain,contactHint,nameWaived};
@@ -92,14 +107,13 @@
     for(const [idx,section] of sections.entries()){
       const title=clean(section.querySelector(".sectionname,.section-title,h2,h3")?.innerText||"");
       const explicitLater=/(?:week|session|ครั้งที่|สัปดาห์ที่)\s*(?:[2-9]|1[0-9])\b/i.test(title);
-      if(explicitLater&&!teacher.test(title))continue;
-      if(idx>2&&!teacher.test(title)&&!/(?:week|session|ครั้งที่|สัปดาห์ที่)\s*1\b|introduction|แนะนำรายวิชา|^general$/i.test(title))continue;
+      // Search authored sections regardless of week; strict context is applied in evaluation.
       const nodes=[...section.querySelectorAll(".summary,.modtype_label,.modtype_textandmedia,.contentwithoutlink,.activity-description,[data-region='activity-description']")].filter(node=>{
         const activity=node.closest(".activity");
         return !activity||activity.matches(".modtype_label,.modtype_textandmedia,[data-modname='label'],[data-modname='textandmedia']");
       }).filter((node,i,arr)=>!arr.some(other=>other!==node&&other.contains(node)));
       for(const node of nodes){
-        if(node.closest("[hidden],[aria-hidden='true'],.activity-hidden,.dimmed_text"))continue;
+        if(node.closest("[hidden],[aria-hidden='true'],.activity-hidden,.dimmed_text")||!node.getClientRects().length||getComputedStyle(node).visibility==="hidden")continue;
         const clone=node.cloneNode(true);
         clone.querySelectorAll("script,style,.activity-completion,[role='checkbox'],.accesshide,.sr-only,.userpicture,.avatar,.completion-info").forEach(e=>e.remove());
         for(const block of clone.querySelectorAll("br,p,div,li,tr,h1,h2,h3,h4,h5,h6"))block.before(document.createTextNode("\n"));
@@ -107,9 +121,13 @@
         const links=[...node.querySelectorAll("a[href]")].map(a=>a.href).slice(0,20);
         const images=[...node.querySelectorAll("img")].filter(img=>{
           const label=clean([img.alt,img.title,img.getAttribute("aria-label")].join(" "));
-          return !img.closest(".userpicture,.avatar,.activityiconcontainer,.completion-info,[role='checkbox'],nav,header,a[href*='/user/']")&&!/avatar|userpicture|activityicon|checkbox|completion|logo|badge|ไอคอน|โลโก้/i.test(label+" "+String(img.className)+" "+String(img.src||""))&&((img.naturalWidth>=96&&img.naturalHeight>=96)||(img.width>=96&&img.height>=96));
-        }).slice(0,6).map(img=>({node:img,candidate:true,label:clean([img.alt,img.title,img.getAttribute("aria-label")].join(" ")),qr:false,face:false}));
-        if(text||images.length)found.push({section:String(section.id||idx),title,text,links,images});
+          return !img.closest(".userpicture,.avatar,.activityiconcontainer,.completion-info,[role='checkbox'],nav,header,a[href*='/user/']")&&!/avatar|userpicture|activityicon|checkbox|completion|logo|badge|ไอคอน|โลโก้/i.test(label+" "+String(img.className)+" "+String(img.src||""))&&((img.naturalWidth>=40&&img.naturalHeight>=40)||(img.width>=40&&img.height>=40));
+        }).slice(0,24).map(img=>({node:img,candidate:true,label:clean([img.alt,img.title,img.getAttribute("aria-label")].join(" ")),qr:false,face:false}));
+        const previous=found.at(-1);
+        const sectionKey=String(section.id||idx);
+        const starts=teacher.test(text)||communication.test(text)||teacher.test(title)||communication.test(title);
+        const blockKey=starts?sectionKey+":"+found.length:previous?.section===sectionKey?previous.blockKey:sectionKey+":"+found.length;
+        if(text||images.length)found.push({section:sectionKey,title,text,links,images,blockKey,communication:starts&&communication.test(text+"\n"+title)||previous?.section===sectionKey&&previous?.blockKey===blockKey&&previous.communication});
       }
     }
     const header=document.querySelector("#page-header");
@@ -132,7 +150,7 @@
         .map(node=>({node,candidate:true,banner:true,label:clean(node.alt||element.getAttribute("aria-label"))}));
       if(images.length)found.push({section:"course-banner",title:clean(header?.querySelector("h1")?.innerText)||"Course banner",text:clean(element.innerText),links:[],images,banner:true});
     }
-    return found.slice(0,70);
+    return found.slice(0,250);
   }
   async function scan(expected){
     const regions=authoredRegions();
@@ -143,10 +161,12 @@
     const bounded=(task,max)=>within(task,Math.max(0,Math.min(max,deadline-Date.now())));
     const initial=regions.flatMap((r,i)=>r.images.map(image=>({r,i,image})));
     const hasContext=({r,i})=>regions.some((other,j)=>other.section===r.section&&Math.abs(i-j)<=2
-      &&(teacher.test(other.text)||teacher.test(other.title)||String(expected||"").split(/[,;/]/).some(n=>compact(n).length>=5&&compact(other.text).includes(compact(n)))));
-    const picks=initial.sort((a,b)=>Number(hasContext(b)||b.r.banner)-Number(hasContext(a)||a.r.banner)).slice(0,6);
+      &&(teacher.test(other.text)||teacher.test(other.title)||communication.test(other.text)||communication.test(other.title)||rolePrefix.test(other.text)||String(expected||"").split(/[,;/]/).some(n=>compact(n).length>=5&&compact(other.text).includes(compact(n)))));
+    const priority=({r,i,image})=>Number(hasContext({r,i})||communication.test(r.text)||communication.test(r.title))*10+Number(r.banner)*6+Number(rolePrefix.test(r.text))*5+Number(photoLabel.test(image.label))*8;
+    const picks=initial.sort((a,b)=>priority(b)-priority(a)).slice(0,24);
     const diagnostics=[];
-    await Promise.all(picks.map(async({image,r})=>{
+    for(let offset=0;offset<picks.length&&Date.now()<deadline-3500;offset+=4){
+    await Promise.all(picks.slice(offset,offset+4).map(async({image,r})=>{
       const node=image.node;
       if(!node.complete||!node.naturalWidth)await bounded(()=>node.decode(),1400);
       if(!node.naturalWidth){diagnostics.push("image_unavailable");return;}
@@ -164,9 +184,13 @@
         else diagnostics.push(local?.reason||"face_detector_unavailable");
       }
       image.face=faces?.length===1;
+      image.faceRejected=Array.isArray(faces)&&faces.length!==1;
       if(!Array.isArray(faces))diagnostics.push("face_detector_unavailable");
       if(!codes)diagnostics.push("qr_detector_unavailable");
     }));
+    evidence=evaluate(regions,expected);
+    if(evidence.reviewStatus==="evidence_found")break;
+    }
     evidence=evaluate(regions,expected);
     const readImage=globalThis.dlearningOcr?.readImage;
     let ocrStatus="not_needed";
@@ -174,14 +198,14 @@
       if(evidence.reviewStatus==="evidence_found")break;
       if(Date.now()>=deadline-300){ocrStatus="timeout";break;}
       if(!readImage||!pick.image.node.naturalWidth){diagnostics.push("ocr_unavailable");continue;}
-      const prior=await bounded(()=>readImage(pick.image.node),picks.length===1?29500:19500);
+      const prior=await bounded(()=>readImage(pick.image.node),Math.min(12500,Math.max(1000,deadline-Date.now()-500)));
       const read=prior?.status==="unavailable"&&deadline-Date.now()>4500
         ? await bounded(()=>readImage(pick.image.node,{retry:true}),6500):prior;
       ocrStatus=read?.status==="read"?"complete":read?.status||"timeout";
       diagnostics.push("ocr_"+ocrStatus);
       if(read?.status==="read"&&Number(read.confidence)>=55){
         pick.r.ocrText=[pick.r.ocrText,clean(read.text).slice(0,2500)].filter(Boolean).join("\n");
-        pick.image.sameImageContext=teacher.test(read.text)&&!unrelated.test(read.text)&&(contextualNames(read.text).length>0||contactKinds(read.text).length>0);
+        pick.image.sameImageContext=(teacher.test(read.text)||communication.test(read.text)||rolePrefix.test(read.text))&&!unrelated.test(read.text)&&(contextualNames(read.text).length>0||contactKinds(read.text).length>0);
       }
       evidence=evaluate(regions,expected,"targeted_intro_ocr");
       if(evidence.reviewStatus==="evidence_found")break;
