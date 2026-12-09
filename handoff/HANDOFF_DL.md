@@ -88,3 +88,10 @@
 - 2026-11-24 — เพิ่มข้อมูลปฏิบัติจาก Archive: policy/เวอร์ชันที่มีหลักฐาน, test/ZIP/checksum, regression guard และข้อห้ามข้าม track; Source-grounded enrichment commit `2200787f6e2d`. สถานะดังกล่าวเป็น historical baseline ไม่ได้ยืนยัน runtime วันนี้
 
 - 2026-11-24 — แยก DL จาก current DB; จุดอ้างอิง Source เป็นรุ่น GitHub 0.13.39; ไม่มีการตรวจใหม่/เปลี่ยนคะแนน
+
+
+## 2026-12-09 — DL 0.13.43 production release and current GR scope
+
+- User confirmed courses removed from GRGS_Public are faculty-approved exclusions because there are no learners; retain all historical results, exclude from current queue/report. Live read: 140 unique current GR IDs, 149 active GR DB IDs, nine retired (21378,21442,21443,21454,21455,21457,21469,21476,978). Do not infer additional exclusions solely from the students column (some retained rows report zero). 
+- API: sync uses validated current catalog, confirms removals against second consistent fetch, retains 20% shrink/replacement guard, deactivates only retired GR entries and cancels their queued jobs; no score or history deletions. Claim uses exact current course ID/profile/credits and skips stale jobs with retired job key, stops safely on catalog outage. Single enqueue checks membership. 148 assertions executed against read-only current catalog + mocked database, including all 140 current exact profile/credit matches, no write on fetch failure, stale job followed by valid claim. No live bulk enqueue initiated by assistant.
+- API deployed as version 65 with existing live criteria and other dependencies unchanged (index.ts only). Web queue status includes current scope count and retired count. Extension production build from pinned DL 0.13.42 trial source commit 24d5b22a606860ebca38a022c95367a056ac90a5 and SHA-verified 0.13.39 archive; regression tests before version/manifest promotion, 0.13.43 production identity and enabled Dashboard publishing. Workflow packages and publishes ZIP parts with SHA-256 to existing Download page. Actual authenticated full-course runs remain user acceptance. Do not merge entire trial branch or change unrelated criteria. 
