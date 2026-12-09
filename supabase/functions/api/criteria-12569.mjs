@@ -242,16 +242,17 @@ function assessLegacyStructure(payload, weighted){
 }
 // Ordinary Moodle quizzes are valid end-of-session activities in GR 1/2569.
 // Preserve pre/post assessments in their own rows and explicit reviewer choices.
+const isFullSemesterQuizRevision=payload=>payload.criteriaRevision==="legacy_12569_rev2"&&["0.13.40","0.13.41","0.13.42","0.13.43"].includes(String(payload.auditorVersion));
 export function applyLegacyMoodleQuizActivities(payload={}){
  if(payload.group!=="GR"||payload.criteriaMode!==CRITERIA_12569_MODE||payload.semesterCode!==CRITERIA_12569_SEMESTER||payload.coverageComplete!==true||payload.internalStatus==="audit_failed")return [];
  const snap=payload.evidenceSnapshot||{},items=snap.activities||[],changes=[];
  const moodleId=a=>String(a.href||a.externalUrl||"").match(/^https:\/\/(?:dlearning|ilearning)\.spu\.ac\.th\/mod\/quiz\/view\.php\?(?:[^#]*&)?id=(\d+)(?:[&#]|$)/i)?.[1]||"";
- const prePost=a=>["pre_quiz","post_quiz"].includes(a.kind)||["pre","post","pre_test","post_test"].includes(String(a.currentSemesterQuiz?.role||"").toLowerCase())||/(?:\b(?:pre|post)[\s_-]*(?:test|quiz)\b|แบบทดสอบ(?:ก่อน|หลัง)เรียน|ทดสอบ(?:ก่อน|หลัง)เรียน)/i.test(String(a.title||"")+" "+String(a.groupContext||""));
+ const prePost=a=>(isFullSemesterQuizRevision(payload)&&(a.quizRoleConflict===true||a.kind==="quiz_conflict"||/(?:\b(?:pre|post)[\s_-]*assessment\b|แบบฝึกหัด\s*(?:ก่อน|หลัง)\s*เรียน)/i.test(String(a.title||"")+" "+String(a.groupContext||""))))||["pre_quiz","post_quiz"].includes(a.kind)||["pre","post","pre_test","post_test"].includes(String(a.currentSemesterQuiz?.role||"").toLowerCase())||/(?:\b(?:pre|post)[\s_-]*(?:test|quiz)\b|แบบทดสอบ(?:ก่อน|หลัง)เรียน|ทดสอบ(?:ก่อน|หลัง)เรียน)/i.test(String(a.title||"")+" "+String(a.groupContext||""));
  const classified=new Set(items.filter(prePost).map(moodleId).filter(Boolean));
  for(const w of snap.weeks||[]){
    const n=Number(w.session),k=n===1?6:7,criterion=(w.criteria||[]).find(i=>Number(i.criterion)===k),key="criterion:"+n+":"+k;
    if(!Number.isInteger(n)||n<1||n>15||!criterion||PASS.has(criterion.status)||criterion.confirmedByReviewer||criterion.reviewerConfirmedMissing||Object.prototype.hasOwnProperty.call(payload.reviewConfirmation?.decisions||{},key))continue;
-   const matches=items.filter(a=>a.kind==="quiz"&&Object.prototype.hasOwnProperty.call(a,"auditSession")&&Number(a.auditSession)===n&&a.countingEligible!==false&&!a.reviewExcluded&&!a.misplacedDocumentAssignment&&!prePost(a)&&moodleId(a)&&!classified.has(moodleId(a)));
+   const matches=items.filter(a=>a.kind==="quiz"&&(!isFullSemesterQuizRevision(payload)||(!a.quizRoleConflict&&a.currentSemesterQuiz?.role==="assignment"&&a.currentSemesterQuiz?.eligible===true))&&Object.prototype.hasOwnProperty.call(a,"auditSession")&&Number(a.auditSession)===n&&a.countingEligible!==false&&!a.reviewExcluded&&!a.misplacedDocumentAssignment&&!prePost(a)&&moodleId(a)&&!classified.has(moodleId(a)));
    const unique=[...new Map(matches.map(a=>[moodleId(a),a])).values()];
    if(!unique.length)continue;
    const old={...criterion};
@@ -264,20 +265,16 @@ export function applyLegacyMoodleQuizActivities(payload={}){
  return changes;
 }
 
-
-// The previous Extension annotated eligible Moodle assessments but called the
-// external-link-only evaluator, yielding a false fail. Recover only the
-// existing, explicit 1/2569 tolerance and a real mapped Pre/Post Moodle quiz.
 export function applyLegacyMoodlePrePost(payload={}){
  if(payload.group!=="GR"||payload.criteriaMode!==CRITERIA_12569_MODE||payload.semesterCode!==CRITERIA_12569_SEMESTER||payload.coverageComplete!==true||payload.internalStatus==="audit_failed"||payload.reviewConfirmation?.confirmedAt)return [];
  const snap=payload.evidenceSnapshot||{},items=snap.activities||[],changes=[];
  const id=a=>String(a.href||"").match(/^https:\/\/(?:dlearning|ilearning)\.spu\.ac\.th\/mod\/quiz\/view\.php\?(?:[^#]*&)?id=(\d+)(?:[&#]|$)/i)?.[1]||"";
  for(const w of snap.weeks||[]){
-   const n=Number(w.session);if(!Number.isInteger(n)||n<2||n>10)continue;
+   const n=Number(w.session);const rev2=isFullSemesterQuizRevision(payload);if(!rev2||!Number.isInteger(n)||n<2||n>15)continue;
    for(const [k,kind,label] of [[5,"pre_quiz","แบบทดสอบก่อนเรียน"],[6,"post_quiz","แบบทดสอบหลังเรียน"]]){
      const c=(w.criteria||[]).find(x=>Number(x.criterion)===k),key="criterion:"+n+":"+k;
      if(!c||c.status!=="fail"||c.confirmedByReviewer||c.reviewerConfirmedMissing||Object.prototype.hasOwnProperty.call(payload.reviewConfirmation?.decisions||{},key)||!String(c.detail||"").includes("ผ่อนปรน Moodle Quiz"))continue;
-     const matches=items.filter(a=>a.kind===kind&&Number(a.auditSession)===n&&a.countingEligible!==false&&!a.reviewExcluded&&id(a));
+     const matches=items.filter(a=>a.kind===kind&&Number(a.auditSession)===n&&a.countingEligible!==false&&!a.reviewExcluded&&!a.quizRoleConflict&&id(a)&&(!rev2||a.currentSemesterQuiz?.eligible===true&&a.currentSemesterQuiz?.role===kind));
      const unique=[...new Map(matches.map(a=>[id(a),a])).values()];
      if(!unique.length)continue;
      const original={...c};c.originalStatus=c.originalStatus||c.status;c.originalDetail=c.originalDetail||c.detail;c.status="pass";delete c.scoreValue;
