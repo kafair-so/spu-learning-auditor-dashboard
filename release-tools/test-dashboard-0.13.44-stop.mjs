@@ -16,10 +16,10 @@ const setup=new Function("chrome","removed",central+`
 const CENTRAL_WORKER_STATE_KEY="centralWorkerState";
 const centralStateLimiter={run:fn=>fn()};
 const cancelledCentralRuns=new Set(),creatingAuditTabs=new Map();
-let activeCentralWorkerRun=null,activeCentralWorkerRunId=null,centralRestartPending=false;
+let activeCentralWorkerRun=null,activeCentralWorkerRunId=null,centralExecutingRunId=null,centralRestartPending=false;
 const wait=async()=>{};
 const closeAuditTab=async id=>{removed.push(id);await chrome.storage.session.remove("auditOwnedTab:"+id)};
-return {stopCentralWorkerJob,finishCentralWorkerRun,activate:id=>{activeCentralWorkerRun=Promise.resolve();activeCentralWorkerRunId=id},creatingAuditTabs,cancelledCentralRuns};
+return {stopCentralWorkerJob,finishCentralWorkerRun,activate:id=>{activeCentralWorkerRun=Promise.resolve();activeCentralWorkerRunId=id;centralExecutingRunId=id},creatingAuditTabs,cancelledCentralRuns};
 `)(chrome,removed);
 const job={jobId:"old",courseId:"21519",courseCode:"IAI239"};
 local[key]={status:"running",job,runId:"r",result:{partial:true}};
