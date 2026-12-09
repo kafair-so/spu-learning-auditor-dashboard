@@ -3112,8 +3112,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const incoming = normalizeCentralJob(message.payload || {});
       const stored = await chrome.storage.local.get(CENTRAL_WORKER_STATE_KEY);
       const state = stored[CENTRAL_WORKER_STATE_KEY];
-      if (state?.status === "result_ready" && state.job?.jobId !== incoming.jobId) {
-        throw new Error("ยังมีผลตรวจที่รอส่งเข้าระบบกลาง");
+      if(state?.status==="result_ready"){
+        if(state.job?.jobId!==incoming.jobId)throw new Error("ยังมีผลตรวจที่รอส่งเข้าระบบกลาง");
+        sendResponse({ok:true,started:false,state:{status:"result_ready",job:state.job}});return;
       }
       if (state?.status === "running") {
         sendResponse({ok:state.job?.jobId === incoming.jobId,started:false,state:{status:state.status,job:state.job,error:state.error || null}});
