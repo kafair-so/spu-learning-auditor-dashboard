@@ -610,24 +610,42 @@ async function resumeStoppedJob(request,jobId) {
   if(error)throw error;
   if(!old)throw Object.assign(new Error("queue_job_not_found"),{status:404});
   await assertGrCourse(old.course_id);
+  const owner=String(old.claimed_by||"").toLowerCase()===String(actor.email||"").toLowerCase();
+  if(owner&&old.status==="cancelled"&&String(old.last_error||"").toLowerCase()==="running_resumed_by:"+String(actor.email||"").toLowerCase())return {queued:false,resumed:true,status:"resumed",courseId:old.course_id};
   if(!resumableStoppedJob(old,actor))throw Object.assign(new Error("job_not_resumable"),{status:409});
+  const consume=async()=>{
+    const {error}=await db.from("audit_jobs").update({last_error:"running_resumed_by:"+actor.email,updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","cancelled").eq("last_error",old.last_error);
+    if(error)throw error;
+  };
   const rows=await fetchCurrentGrCatalog();
-  if(!rows.some(r=>courseId(r)===String(old.course_id)))return {queued:false,reason:"course_not_available",courseId:old.course_id};
+  if(!rows.some(r=>courseId(r)===String(old.course_id))){await consume();return {queued:false,reason:"course_not_available",courseId:old.course_id};}
   const key="resume:"+jobId;
   const prior=await db.from("audit_jobs").select("job_id,status").eq("job_key",key).maybeSingle();
   if(prior.error)throw prior.error;
-  if(prior.data)return {queued:false,resumed:true,jobId:prior.data.job_id,status:prior.data.status,courseId:old.course_id};
+  if(prior.data){await consume();return {queued:false,resumed:true,jobId:prior.data.job_id,status:prior.data.status,courseId:old.course_id};}
   const active=await db.from("audit_jobs").select("job_id,status").eq("course_id",old.course_id).in("status",["queued","running"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
   if(active.error)throw active.error;
-  if(active.data)return {queued:false,resumed:true,jobId:active.data.job_id,status:active.data.status,courseId:old.course_id};
+  if(active.data){await consume();return {queued:false,resumed:true,jobId:active.data.job_id,status:active.data.status,courseId:old.course_id};}
   const next=await db.from("audit_jobs").insert({job_key:key,course_id:old.course_id,kind:"retry",status:"queued",priority:Math.max(200,Number(old.priority||0)),criteria_mode:old.criteria_mode,semester_code:old.semester_code,batch_id:old.batch_id}).select("job_id,status").single();
   if(next.error?.code==="23505"){
     const again=await db.from("audit_jobs").select("job_id,status").eq("job_key",key).maybeSingle();
     if(again.error)throw again.error;
-    if(again.data)return {queued:false,resumed:true,jobId:again.data.job_id,status:again.data.status,courseId:old.course_id};
+    if(again.data){await consume();return {queued:false,resumed:true,jobId:again.data.job_id,status:again.data.status,courseId:old.course_id};}
   }
   if(next.error)throw next.error;
+  await consume();
   return {queued:true,resumed:true,jobId:next.data.job_id,status:next.data.status,courseId:old.course_id};
+}
+
+// Persisted on the server so an extension reinstall or a closed browser does
+// not lose an explicit stop. Only expose the authenticated worker's own jobs.
+async function stoppedWorkerJobs(request){
+  const actor=await reviewer(request);
+  const {data,error}=await db.from("audit_jobs").select("job_id,course_id,completed_at")
+    .eq("status","cancelled").eq("claimed_by",actor.email).eq("last_error","running_paused_by:"+actor.email)
+    .order("completed_at",{ascending:false}).limit(50);
+  if(error)throw error;
+  return {jobs:(data||[]).map(j=>({jobId:j.job_id,courseId:j.course_id,stoppedAt:j.completed_at}))};
 }
 
 async function clearQueuedJobs(request) {
@@ -1490,6 +1508,7 @@ Deno.serve(async request => {
     if (request.method === "POST" && parts[0] === "v1" && parts[1] === "admin" && parts[2] === "access-users" && parts[4] === "status") {
       return respond(request, 200, await setAccessUserStatus(request, parts[3]));
     }
+    if (request.method === "GET" && parts.join("/") === "v1/admin/jobs/stopped") return respond(request,200,await stoppedWorkerJobs(request),"private, no-store");
     if (request.method === "POST" && parts.join("/") === "v1/admin/jobs/missing") {
       await reviewer(request); const catalog = await syncCatalog();
       const { data, error } = await db.rpc("enqueue_missing_audits", { p_catalog_version: catalog.version });
