@@ -358,6 +358,16 @@
           stopWorker("งานที่หยุดยังไม่ยืนยันสถานะยกเลิกในระบบกลาง","error");return;
         }
       }
+      if(workerResumeRequested&&state?.status==="idle"&&workerStopResumeSupported){
+        const stopped=await AuditApi.stoppedWorkerJobs();
+        if(epoch!==workerEpoch||workerCancelling||!workerRunning)return;
+        // Explicit Start is the only action that returns a paused job to queue.
+        for(const old of stopped.jobs||[]){
+          if(epoch!==workerEpoch||workerCancelling||!workerRunning)return;
+          const resumed=await AuditApi.resumeStoppedJob(old.jobId);
+          if(!resumed?.resumed&&resumed?.reason!=="course_not_available")throw new Error("ยังไม่ยืนยันการคืนงานเข้าคิว");
+        }
+      }
       workerResumeRequested=false;
       if(workerClaimed&&(state?.status==="running"||state?.status==="starting"||state?.status==="result_ready")&&state.job?.jobId===workerClaimed.job_id)workerClaimed=null;
       if(workerRetry&&(state?.status!=="result_ready"||state.job?.jobId!==workerRetry.jobId)){
