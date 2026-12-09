@@ -2433,7 +2433,7 @@ async function auditCourse(payload) {
   // OneDrive can load two pages together; only foreground focus is serialized.
   await runBounded(linkedActivities, async activity=>{
     if(cancelledCentralRuns.has(payload.runId))return;
-    try{await processLinkedActivity(activity);}catch(error){if(error?.name!=="AuditCancelled")throw error;}
+    try{await processLinkedActivity(activity);}catch(error){if(error?.name!=="AuditCancelled"||!cancelledCentralRuns.has(payload.runId))throw error;}
   }, {
     concurrency:6,
     // 28 minutes is a performance target, not permission to discard evidence.
@@ -2879,6 +2879,7 @@ let activeQueueRun = null;
 let restartQueueWhenIdle = false;
 let activeCentralWorkerRun = null;
 let activeCentralWorkerRunId = null;
+let centralExecutingRunId = null;
 let centralRestartPending=false;
 let keepAwakeUsers = 0;
 async function whileSystemAwake(action) {
@@ -3050,14 +3051,14 @@ async function startCentralWorkerJob(job) {
   const runId=crypto.randomUUID();
   activeCentralWorkerRunId=runId;
   await writeCentralWorkerState({status:"running",job,runId,startedAt:new Date().toISOString(),result:null,error:null});
-  activeCentralWorkerRun=courseRunLimiter.run(()=>whileSystemAwake(()=>runCentralWorkerJob(job,runId))).finally(async()=>{
+  activeCentralWorkerRun=courseRunLimiter.run(async()=>{
+    if(cancelledCentralRuns.has(runId))return;
+    centralExecutingRunId=runId;
+    try{return await whileSystemAwake(()=>runCentralWorkerJob(job,runId));}
+    finally{centralExecutingRunId=null;}
+  }).finally(()=>{
     activeCentralWorkerRun=null;activeCentralWorkerRunId=null;
-    await centralStateLimiter.run(async()=>{
-      const state=(await chrome.storage.local.get(CENTRAL_WORKER_STATE_KEY))[CENTRAL_WORKER_STATE_KEY];
-      if(state?.runId===runId&&state.status==="stopping"&&!centralRestartPending){
-        await writeCentralWorkerState({status:"paused",job:state.job,runId,stoppedAt:state.stoppedAt});
-      }
-    });
+    // Only stopCentralWorkerJob may declare paused, after tab cleanup.
   });
   return true;
 }
@@ -3083,7 +3084,7 @@ async function stopCentralWorkerJob(jobId){
   return centralStateLimiter.run(async()=>{
     const current=(await chrome.storage.local.get(CENTRAL_WORKER_STATE_KEY))[CENTRAL_WORKER_STATE_KEY];
     if(current?.job?.jobId!==jobId)throw Error("สถานะงานเปลี่ยนไป");
-    const restartRequired=!!activeCentralWorkerRun&&activeCentralWorkerRunId===state.runId;
+    const restartRequired=!!activeCentralWorkerRun&&centralExecutingRunId===state.runId;
     // A stalled fetch or detached callback cannot block tomorrow's queue.
     // Only restart our worker after durable cancellation and owned-tab cleanup.
     if(restartRequired)centralRestartPending=true;
