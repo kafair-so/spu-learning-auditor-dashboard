@@ -95,6 +95,7 @@
     workerJobState:jobId=>request(`/v1/admin/jobs/${encodeURIComponent(jobId)}/state`,{cache:"no-store"}),
     cancelRunningJob:jobId=>request(`/v1/admin/jobs/${encodeURIComponent(jobId)}/cancel-running`,{method:"POST",body:"{}",signal:AbortSignal.timeout(20000)}),
     stopRunningJob:jobId=>request(`/v1/admin/jobs/${encodeURIComponent(jobId)}/stop-running`,{method:"POST",body:"{}",signal:AbortSignal.timeout(20000)}),
+    stoppedWorkerJobs:()=>request("/v1/admin/jobs/stopped",{cache:"no-store"}),
     resumeStoppedJob:jobId=>request(`/v1/admin/jobs/${encodeURIComponent(jobId)}/resume-stopped`,{method:"POST",body:"{}",signal:AbortSignal.timeout(30000)}),
     claimJob:()=>request("/v1/worker/jobs/claim",{method:"POST",body:"{}"}),
     submitResult:(jobId,result)=>request(`/v1/worker/jobs/${encodeURIComponent(jobId)}/result`,{method:"POST",body:JSON.stringify(result),signal:AbortSignal.timeout(90000)})
