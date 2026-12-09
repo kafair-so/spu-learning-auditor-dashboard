@@ -57,6 +57,7 @@ jobs:
           node release-tools/test-dashboard-0.13.40-instructor.mjs
           node release-tools/test-dashboard-0.13.40.mjs
           node release-tools/test-dashboard-0.13.40-bridge.mjs
+      # Server fallback now supports the pinned trial revision and production.
       - name: Promote verified runtime to production version
         run: |
           python - <<'PY'
