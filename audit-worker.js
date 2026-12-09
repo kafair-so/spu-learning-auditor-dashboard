@@ -31,6 +31,7 @@
     enable:() => request("CENTRAL_WORKER_ENABLE", {}, 30000),
     start:(job) => request("CENTRAL_WORKER_START", job, 10000),
     status:() => request("CENTRAL_WORKER_STATUS"),
-    acknowledge:(jobId) => request("CENTRAL_WORKER_ACK", {jobId})
+    stop:(jobId) => request("CENTRAL_WORKER_STOP", {jobId}, 35000),
+    acknowledge:(jobId,committed=false) => request("CENTRAL_WORKER_ACK", {jobId,committed}, 30000)
   };
 })();

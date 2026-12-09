@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+const dir="build/dashboard-0.13.44";
+const key="centralWorkerState",local={},session={},removed=[];
+const mkStorage=values=>({
+ get:async keys=>keys===null?{...values}:Object.fromEntries((typeof keys==="string"?[keys]:keys||[]).filter(k=>k in values).map(k=>[k,values[k]])),
+ set:async patch=>Object.assign(values,structuredClone(patch)),
+ remove:async key=>{delete values[key]}
+});
+const chrome={storage:{local:mkStorage(local),session:mkStorage(session)}};
+const src=fs.readFileSync(dir+"/background.js","utf8");
+const slice=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+a.length);assert(i>=0&&j>i);return s.slice(i,j)};
+const central=slice(src,"async function writeCentralWorkerState(","// Never restart an old running job automatically");
+let count=0;const ok=(v,m)=>{assert.ok(v,m);count++};
+const setup=new Function("chrome","removed",central+`
+const CENTRAL_WORKER_STATE_KEY="centralWorkerState";
+const centralStateLimiter={run:fn=>fn()};
+const cancelledCentralRuns=new Set(),creatingAuditTabs=new Map();
+let activeCentralWorkerRun=null,activeCentralWorkerRunId=null,centralExecutingRunId=null,centralRestartPending=false;
+const wait=async()=>{};
+const closeAuditTab=async id=>{removed.push(id);await chrome.storage.session.remove("auditOwnedTab:"+id)};
+return {stopCentralWorkerJob,finishCentralWorkerRun,activate:id=>{activeCentralWorkerRun=Promise.resolve();activeCentralWorkerRunId=id;centralExecutingRunId=id},creatingAuditTabs,cancelledCentralRuns};
+`)(chrome,removed);
+const job={jobId:"old",courseId:"21519",courseCode:"IAI239"};
+local[key]={status:"running",job,runId:"r",result:{partial:true}};
+session["auditOwnedTab:5"]={tabId:5,runId:"r"};
+session["auditOwnedTab:8"]={tabId:8,runId:"other"};
+await assert.rejects(()=>setup.stopCentralWorkerJob("wrong"),/รหัสงาน/);count++;
+ok(local[key].status==="running","wrong job unchanged");
+setup.activate("r");
+let out=await setup.stopCentralWorkerJob("old");
+ok(out.restartRequired&&local[key].status==="paused","active stop releases durable state and requests reload");
+ok(local.cancelAuditId==="r"&&setup.cancelledCentralRuns.has("r"),"cancellation fence");
+ok(removed.join(",")==="5"&&session["auditOwnedTab:8"],"only exact owned tabs removed");
+ok(!local[key].result&&!local[key].stagedReport,"no pending report");
+await setup.finishCentralWorkerRun("r",{status:"result_ready",result:{score:99}});
+ok(local[key].status==="paused","late callback cannot resurrect result");
+local[key]={status:"result_ready",job,runId:"q",result:{score:99},stagedReport:{id:"rpt"}};
+out=await setup.stopCentralWorkerJob("old");
+ok(!out.restartRequired&&local[key].status==="paused"&&!local[key].stagedReport,"discard completed but uncommitted staging");
+local[key]={status:"running",job,runId:"pending"};
+setup.creatingAuditTabs.set("pending",1);
+out=await setup.stopCentralWorkerJob("old");
+ok(out.stopping&&!out.restartRequired,"no hard restart while tab creation is pending");
+setup.creatingAuditTabs.delete("pending");
+out=await setup.stopCentralWorkerJob("old");
+ok(!out.stopping&&local[key].status==="paused","stale run releases after pending creation settles");
+const api=fs.readFileSync("supabase/functions/api/index.ts","utf8");
+const funcs=slice(api,"function resumableStoppedJob(","async function clearQueuedJobs(");
+const actor={email:"teacher@example.invalid"};
+function fake(status="running",owner=actor.email){
+ const rows=[{job_id:"old",course_id:"21519",status,claimed_by:owner,last_error:null,job_key:"selected:old",criteria_mode:"legacy_12569",semester_code:"1/2569",priority:110,batch_id:null}];
+ let writes=0,available=true,failCatalog=false;
+ const db={from(table){assert.equal(table,"audit_jobs");let filters=[],patch=null,insert=null,single=false,max=Infinity;const q={select(){return q},eq(k,v){filters.push(r=>r[k]===v);return q},in(k,v){filters.push(r=>v.includes(r[k]));return q},order(){return q},limit(n){max=n;return q},maybeSingle(){single=true;return q},single(){single=true;return q},update(p){patch=p;return q},insert(p){insert=p;return q},then(resolve,reject){try{let found=rows.filter(r=>filters.every(f=>f(r))).slice(0,max);if(patch){for(const r of found)Object.assign(r,patch);writes+=found.length;}if(insert){const row={...insert,job_id:"new"};rows.push(row);writes++;found=[row];}return Promise.resolve({data:single?found[0]||null:found,error:null}).then(resolve,reject)}catch(e){return Promise.reject(e).then(resolve,reject)}}};return q}};
+ const f=new Function("db","reviewer","assertGrCourse","fetchCurrentGrCatalog","courseId",funcs+"\nreturn {cancelRunningJob,resumeStoppedJob,stoppedWorkerJobs,workerJobState};")(db,async()=>actor,async()=>{},async()=>{if(failCatalog)throw Error("catalog unavailable");return available?[{id:"21519"}]:[]},r=>r.id);
+ return {f,rows,get writes(){return writes},setAvailable:v=>available=v,setFail:v=>failCatalog=v};
+}
+let t=fake();out=await t.f.cancelRunningJob({},"old",true);
+ok(out.cancelled&&out.resumable&&t.rows[0].status==="cancelled","stop central");
+ok(t.rows[0].job_key==="cancelled:old"&&t.rows.length===1,"retire old ID; not queued until explicit start");
+ok((await t.f.stoppedWorkerJobs({})).jobs.length===1,"server persists stop");
+out=await t.f.resumeStoppedJob({},"old");
+ok(out.queued&&out.jobId==="new"&&t.rows[0].status==="cancelled","new distinct job");
+ok(t.rows[1].criteria_mode==="legacy_12569"&&t.rows[1].semester_code==="1/2569","same criteria");
+ok((await t.f.stoppedWorkerJobs({})).jobs.length===0,"resume consumed");
+out=await t.f.resumeStoppedJob({},"old");ok(out.resumed&&t.rows.length===2,"idempotent repeated resume");
+t=fake("completed");await assert.rejects(()=>t.f.cancelRunningJob({},"old",true),/job_already_completed/);count++;ok(t.writes===0,"committed outcome untouched");
+t=fake("running","other@example.invalid");await assert.rejects(()=>t.f.cancelRunningJob({},"old",true),/job_owned_by_another_worker/);count++;ok(t.writes===0,"other user's work untouched");
+t=fake();await t.f.cancelRunningJob({},"old",true);t.setFail(true);const before=t.writes;await assert.rejects(()=>t.f.resumeStoppedJob({},"old"),/catalog unavailable/);count++;ok(t.writes===before&&t.rows.length===1,"catalog outage preserves pause");
+t=fake();await t.f.cancelRunningJob({},"old",true);t.setAvailable(false);out=await t.f.resumeStoppedJob({},"old");ok(out.reason==="course_not_available"&&t.rows.length===1,"retired course not requeued");
+const web=fs.readFileSync("audit-review.js","utf8");const helper=slice(web,"  async function resumeLocalStoppedJob(","  async function runWorkerStep()");
+const calls=[];let workerResumeRequested=true,workerEpoch=0,workerCancelling=false,workerRunning=true,workerObserved=null,workerClaimed=null,workerRetry=null;
+const AuditApi={resumeStoppedJob:async id=>{calls.push("resume:"+id);return {resumed:true}}};
+const AuditWorker={acknowledge:async(id,committed)=>calls.push("ack:"+id+":"+committed)};
+const scheduleWorker=()=>calls.push("schedule"),loadQueueOverview=async()=>{},setWorkerMessage=()=>{},stopWorker=()=>calls.push("pause");
+const resume=eval("("+helper.trim()+")");
+await resume({job},{resumable:true},0);
+ok(calls.join(",")==="resume:old,ack:old:false,schedule"&&!workerResumeRequested,"explicit start resumes then clears local");
+calls.length=0;await resume({job},{resumable:true},0);
+ok(calls.join(",")==="pause","no automatic resume");
+console.log(count+" stop/resume regression assertions passed (mock database and Chrome).");
