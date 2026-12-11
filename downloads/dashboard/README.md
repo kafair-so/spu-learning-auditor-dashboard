@@ -22,7 +22,8 @@ downloads/dashboard/<version>/parts/extension-<version>.part<number>
 - 0.13.38
 - 0.13.39
 - 0.13.43
-- 0.13.44 (รุ่นที่หน้า Download ใช้งาน)
+- 0.13.44
+- 0.13.45 (รุ่นที่หน้า Download ใช้งาน)
 
 หน้า `download-extension.html` จะอ่านทุก part ของรุ่นปัจจุบันจากโฟลเดอร์นี้ ตรวจขนาดรวมและ SHA-256 แล้วจึงประกอบเป็น ZIP ให้ผู้ใช้
 
