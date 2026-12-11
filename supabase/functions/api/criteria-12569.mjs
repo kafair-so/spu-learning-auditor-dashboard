@@ -242,7 +242,7 @@ function assessLegacyStructure(payload, weighted){
 }
 // Ordinary Moodle quizzes are valid end-of-session activities in GR 1/2569.
 // Preserve pre/post assessments in their own rows and explicit reviewer choices.
-const isFullSemesterQuizRevision=payload=>payload.criteriaRevision==="legacy_12569_rev2"&&["0.13.40","0.13.41","0.13.42","0.13.43","0.13.44"].includes(String(payload.auditorVersion));
+const isFullSemesterQuizRevision=payload=>payload.criteriaRevision==="legacy_12569_rev2"&&["0.13.40","0.13.41","0.13.42","0.13.43","0.13.44","0.13.45"].includes(String(payload.auditorVersion));
 export function applyLegacyMoodleQuizActivities(payload={}){
  if(payload.group!=="GR"||payload.criteriaMode!==CRITERIA_12569_MODE||payload.semesterCode!==CRITERIA_12569_SEMESTER||payload.coverageComplete!==true||payload.internalStatus==="audit_failed")return [];
  const snap=payload.evidenceSnapshot||{},items=snap.activities||[],changes=[];
