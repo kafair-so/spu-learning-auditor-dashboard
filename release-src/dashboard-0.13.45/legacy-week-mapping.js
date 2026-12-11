@@ -1,7 +1,7 @@
 // GR 1/2569: apply only to a complete, coherent, explicit Week sequence.
 // Never infer sessions from the physical ordinal or from activity titles.
 // Existing manually confirmed mappings and all other layouts keep their rules.
-const normal=value=>String(value||"").normalize("NFKC").replace(/\s+/g," ").trim();
+const normal=value=>String(value||"").normalize("NFC").replace(/[０-９]/g,d=>String(d.charCodeAt(0)-0xFF10)).replace(/\s+/g," ").trim();
 function weekNumber(title){
   const text=normal(title);
   // Accept a Week marker at the start or immediately after the Thai
@@ -13,7 +13,7 @@ function physicalNumber(title){
   const match=normal(title).match(/^ครั้ง(?:ที่|ที)?\s*(\d+)(?!\d)/);
   return match?Number(match[1]):null;
 }
-const introductory=title=>/^(?:สวัสดีผู้เรียน|ยินดีต้อนรับ(?:สู่)?|(?:ส่วน)?แนะนำ(?:การเรียน)?(?:รายวิชา|วิชา)|course\s*(?:introduction|overview)|general$)/i.test(normal(title));
+const introductory=title=>/^(?:สวัสดีผู้เรียน|ยินดีต้อนรับ(?:สู่)?|(?:ส่วน)?แนะ(?:นำ|นํา)(?:การเรียน)?(?:รายวิชา|วิชา)|course\s*(?:introduction|overview)|general$)/i.test(normal(title));
 const auxiliary=title=>/^(?:general|additional\s+(?:resources?|info(?:rmation)?)|unit\s+\d+\s+activit(?:y|ies))\s*[:\-–—]?\s*$/i.test(normal(title));
 
 export function applyLegacyWeekMapping(topology){
