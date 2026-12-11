@@ -1,0 +1,130 @@
+name: Build and publish DL 0.13.45
+on:
+  push:
+    branches: [main, dl-0.13.45-week-mapping]
+    paths:
+      - .github/workflows/build-dashboard-0.13.45.yml
+      - release-src/dashboard-0.13.45/**
+      - release-tools/test-dashboard-0.13.45-week.mjs
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore verified 0.13.44 baseline and regression fixtures
+        run: |
+          git fetch origin 24d5b22a606860ebca38a022c95367a056ac90a5
+          git archive 24d5b22a606860ebca38a022c95367a056ac90a5 release-tools/test-dashboard-0.13.42-instructor.mjs release-tools/test-dashboard-0.13.40-instructor.mjs release-tools/test-dashboard-0.13.40.mjs release-tools/test-dashboard-0.13.40-bridge.mjs | tar -xf -
+          python - <<'PY'
+          import pathlib, hashlib, json, zipfile, io, re, shutil
+          P=pathlib.Path
+          root=P("downloads/dashboard/0.13.44")
+          manifest=json.loads((root/"release.json").read_text())
+          parts=sorted((root/"parts").glob("extension-0.13.44.part*"),key=lambda p:int(re.search(r"part(\d+)$",p.name)[1]))
+          data=b"".join(p.read_bytes() for p in parts)
+          assert len(parts)==25 and len(data)==9662470 and hashlib.sha256(data).hexdigest().upper()=="6D5240FAD99FD78818DFB5A17980479C66BCE208C87800EDC674C412737167C1"
+          build=P("build/dashboard-0.13.45")
+          build.mkdir(parents=True,exist_ok=True)
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              assert z.testzip() is None
+              z.extractall(build)
+          overlay=P("release-src/dashboard-0.13.45")
+          for source in overlay.rglob("*"):
+              if source.is_file():
+                  target=build/source.relative_to(overlay)
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copy2(source,target)
+          m=json.loads((build/"manifest.json").read_text())
+          assert m["version"]=="0.13.45"
+          for entry in m["content_scripts"]:
+              for file in entry["js"]: assert (build/file).is_file(), file
+          assert (build/m["background"]["service_worker"]).is_file()
+          P("build/dashboard-0.13.40").symlink_to("dashboard-0.13.45",target_is_directory=True)
+          P("build/dashboard-0.13.44").symlink_to("dashboard-0.13.45",target_is_directory=True)
+          t=P("release-tools/test-dashboard-0.13.42-instructor.mjs")
+          t.write_text(t.read_text().replace('manifest.version==="0.13.42"','manifest.version==="0.13.45"'))
+          PY
+      - name: Test staged production runtime
+        run: |
+          set -euo pipefail
+          for f in build/dashboard-0.13.45/*.js; do node --check "$f"; done
+          node --check audit-review.js
+          node --check audit-api.js
+          node --check audit-worker.js
+          node release-tools/test-dashboard-0.13.45-week.mjs
+          node release-tools/test-dashboard-0.13.44-stop.mjs
+          node release-tools/test-dashboard-0.13.42-instructor.mjs build/dashboard-0.13.45
+          node release-tools/test-dashboard-0.13.40-instructor.mjs
+          node release-tools/test-dashboard-0.13.40.mjs
+          node release-tools/test-dashboard-0.13.40-bridge.mjs
+      - name: Package verified release
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib, zipfile, json
+          build=Path("build/dashboard-0.13.45")
+          archive=Path("SPU-Learning-Auditor-Dashboard-0.13.45.zip")
+          with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p in sorted(build.rglob("*")):
+                  if p.is_file(): z.write(p,p.relative_to(build).as_posix())
+          with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("manifest.json"))["version"]=="0.13.45"
+              assert b"CENTRAL_WORKER_STOP" in z.read("background.js")
+              assert b"applyLegacyWeekMapping" in z.read("background.js")
+              assert "legacy-week-mapping.js" in z.namelist()
+              assert b"stopResumeSupported:true" in z.read("background.js")
+          digest=hashlib.sha256(archive.read_bytes()).hexdigest()
+          Path("SHA256SUMS.txt").write_text(digest+"  "+archive.name+"\n")
+          print(archive.name,archive.stat().st_size,digest)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DL-0.13.45-release
+          path: |
+            SPU-Learning-Auditor-Dashboard-0.13.45.zip
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish verified ZIP parts and download page
+        if: github.ref == 'refs/heads/main'
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,json,re
+          version="0.13.45"
+          data=Path(f"SPU-Learning-Auditor-Dashboard-{version}.zip").read_bytes()
+          digest=hashlib.sha256(data).hexdigest().upper()
+          target=Path("downloads/dashboard")/version/"parts"
+          target.mkdir(parents=True,exist_ok=True)
+          parts=[data[i:i+400000] for i in range(0,len(data),400000)]
+          entries=[]
+          for i,chunk in enumerate(parts,1):
+              name=f"extension-{version}.part{i}"
+              (target/name).write_bytes(chunk)
+              entries.append('      {url:"downloads/dashboard/'+version+'/parts/'+name+'",size:'+str(len(chunk))+'}')
+          assert b"".join((target/f"extension-{version}.part{i}").read_bytes() for i in range(1,len(parts)+1))==data
+          (target.parent/"release.json").write_text(json.dumps({"version":version,"size":len(data),"parts":len(parts),"sha256":digest,"baseline":"0.13.44"},indent=2)+"\n")
+          page=Path("download-extension.html")
+          text=page.read_text().replace("0.13.44",version)
+          text=re.sub(r'    const PARTS=\[.*?\n    \];',lambda m:'    const PARTS=[\n'+',\n'.join(entries)+'\n    ];',text,flags=re.S)
+          text=re.sub(r"const EXPECTED_SIZE=\d+",f"const EXPECTED_SIZE={len(data)}",text)
+          text=re.sub(r'const EXPECTED_SHA256="[A-F0-9]+"',f'const EXPECTED_SHA256="{digest}"',text)
+          assert str(len(data)) in text and digest in text
+          page.write_text(text)
+          admin=Path("audit-review.html")
+          admin.write_text(admin.read_text().replace("0.13.44",version))
+          readme=Path("downloads/dashboard/README.md")
+          readme.write_text(readme.read_text().replace("- 0.13.44 (รุ่นที่หน้า Download ใช้งาน)","- 0.13.44\n- 0.13.45 (รุ่นที่หน้า Download ใช้งาน)"))
+          print(json.dumps({"version":version,"parts":len(parts),"size":len(data),"sha256":digest}))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add downloads/dashboard/0.13.45 downloads/dashboard/README.md download-extension.html audit-review.html
+          git commit -m "release: publish verified DL 0.13.45"
+          git push origin HEAD:main
