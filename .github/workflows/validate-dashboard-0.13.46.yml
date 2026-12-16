@@ -1,0 +1,78 @@
+name: Validate DL 0.13.46 classification hotfix
+on:
+  push:
+    branches: [dl-0.13.46-classification-fix]
+    paths:
+      - .github/workflows/validate-dashboard-0.13.46.yml
+      - release-src/dashboard-0.13.46/**
+      - release-tools/test-dashboard-0.13.46-classification.mjs
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore exact verified 0.13.45 baseline
+        run: |
+          git fetch origin 24d5b22a606860ebca38a022c95367a056ac90a5
+          git archive 24d5b22a606860ebca38a022c95367a056ac90a5 release-tools/test-dashboard-0.13.42-instructor.mjs release-tools/test-dashboard-0.13.40-instructor.mjs release-tools/test-dashboard-0.13.40.mjs release-tools/test-dashboard-0.13.40-bridge.mjs | tar -xf -
+          python - <<'PY'
+          import pathlib,hashlib,json,zipfile,io,re,shutil
+          P=pathlib.Path
+          root=P("downloads/dashboard/0.13.45")
+          manifest=json.loads((root/"release.json").read_text())
+          parts=sorted((root/"parts").glob("extension-0.13.45.part*"),key=lambda p:int(re.search(r"part(\d+)$",p.name)[1]))
+          data=b"".join(p.read_bytes() for p in parts)
+          assert len(parts)==25 and len(data)==9664552 and hashlib.sha256(data).hexdigest().upper()=="771E83E400F9FDD8C8B0BFF6013B81B221CA15575459AA53681387929531455D"
+          build=P("build/dashboard-0.13.46")
+          build.mkdir(parents=True,exist_ok=True)
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              assert z.testzip() is None
+              z.extractall(build)
+          overlay=P("release-src/dashboard-0.13.46")
+          for source in overlay.rglob("*"):
+              if source.is_file():
+                  target=build/source.relative_to(overlay)
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copy2(source,target)
+          assert json.loads((build/"manifest.json").read_text())["version"]=="0.13.46"
+          for v in ("0.13.40","0.13.44","0.13.45"):
+              P("build/dashboard-"+v).symlink_to("dashboard-0.13.46",target_is_directory=True)
+          t=P("release-tools/test-dashboard-0.13.42-instructor.mjs")
+          t.write_text(t.read_text().replace('manifest.version==="0.13.42"','manifest.version==="0.13.46"'))
+          PY
+      - name: Run targeted and previous regressions
+        run: |
+          set -euo pipefail
+          for f in build/dashboard-0.13.46/*.js; do node --check "$f"; done
+          node release-tools/test-dashboard-0.13.46-classification.mjs
+          node release-tools/test-dashboard-0.13.45-week.mjs
+          node release-tools/test-dashboard-0.13.44-stop.mjs
+          node release-tools/test-dashboard-0.13.42-instructor.mjs build/dashboard-0.13.46
+          node release-tools/test-dashboard-0.13.40-instructor.mjs
+          node release-tools/test-dashboard-0.13.40.mjs
+          node release-tools/test-dashboard-0.13.40-bridge.mjs
+      - name: Package validation candidate (not production)
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import zipfile,hashlib
+          build=Path("build/dashboard-0.13.46")
+          p=Path("SPU-Learning-Auditor-Dashboard-0.13.46-candidate.zip")
+          with zipfile.ZipFile(p,"w",zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for f in sorted(build.rglob("*")):
+                  if f.is_file(): z.write(f,f.relative_to(build).as_posix())
+          with zipfile.ZipFile(p) as z: assert z.testzip() is None
+          Path("SHA256SUMS.txt").write_text(hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DL-0.13.46-validation-candidate
+          path: |
+            SPU-Learning-Auditor-Dashboard-0.13.46-candidate.zip
+            SHA256SUMS.txt
+          if-no-files-found: error
