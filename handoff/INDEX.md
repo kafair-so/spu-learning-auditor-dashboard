@@ -124,3 +124,9 @@ The owner's Fully Online Chrome PDF preview split Session 12 between pages and s
 ## Latest LL local candidate — 0.3.43 (1 December 2026)
 
 Owner-confirmed 0.3.42 PDF regression: blank pages and stretched session borders after print expanded all evidence. The owner requested the older GR PHY222 PDF's four-column table appearance for printing, using the latest Fully Online results. LL 0.3.43 adds a print-only summary and 15 session tables generated from current model data and preserves the approved on-screen DB report. Representative actual Chrome A4 TH/EN PDF fixtures rendered six populated pages each, with 15 videos per session, current empty-folder failures and clickable single evidence links. ZIP SHA-256 `871cb3bcb706e3100feebaab434fa35e91117c2e8947f51512a532f464d0d970`, 169 entries, 9,642,790 bytes; Node suite 106 passed / 0 failed / 1 skipped, syntax 112/112, ZIP CRC and manifest references valid. Owner's real report PDF acceptance pending. Local only, no production deploy. See HANDOFF_LL.md and HANDOFF_SHARED_CORE.md. Rollback to 0.3.41; 0.3.42 has a confirmed print regression.
+
+
+## Local candidates — 16 December 2026
+
+- DL **0.13.47 candidate**: first-session interaction recognition; 98 targeted assertions passed; full suite 43/45 with two baseline static assertion failures. Local ZIP only, no website/API change. See HANDOFF_DL.md.
+- LL **0.3.44 candidate**: selective DL inspection backport plus session-1 interaction, LL policies/PDF preserved; 98 targeted assertions passed, full remaining suite 106/106 with timed-out Chromium fixture excluded. Local ZIP only. See HANDOFF_LL.md and HANDOFF_SHARED_CORE.md. Both require authenticated browser acceptance; no full parity claim.
