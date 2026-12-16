@@ -1,0 +1,9 @@
+{
+  "version": "0.13.46",
+  "size": 9666548,
+  "parts": 25,
+  "sha256": "38703804AF737AF4DF9E1D7DD01414006718B90321E9C0E42D46251056C6E52F",
+  "baseline": "0.13.45",
+  "channel": "candidate",
+  "validation_run": 49738040570
+}
