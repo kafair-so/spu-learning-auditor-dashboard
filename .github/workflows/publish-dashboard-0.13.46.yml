@@ -1,0 +1,74 @@
+name: Publish verified DL 0.13.46 candidate download
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/publish-dashboard-0.13.46.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact previously validated artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 49738040570 --repo "$GITHUB_REPOSITORY" --name DL-0.13.46-validation-candidate --dir candidate
+      - name: Verify and publish download pages
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,json,re,zipfile
+          version="0.13.46"
+          source=Path("candidate/SPU-Learning-Auditor-Dashboard-0.13.46-candidate.zip")
+          data=source.read_bytes()
+          digest=hashlib.sha256(data).hexdigest().upper()
+          assert len(data)==9666548
+          assert digest=="38703804AF737AF4DF9E1D7DD01414006718B90321E9C0E42D46251056C6E52F"
+          with zipfile.ZipFile(source) as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("manifest.json"))["version"]==version
+              assert "legacy-classification-guard.js" in z.namelist()
+          target=Path("downloads/dashboard")/version/"parts"
+          target.mkdir(parents=True,exist_ok=True)
+          parts=[data[i:i+400000] for i in range(0,len(data),400000)]
+          entries=[]
+          for i,chunk in enumerate(parts,1):
+              name=f"extension-{version}.part{i}"
+              (target/name).write_bytes(chunk)
+              entries.append('      {url:"downloads/dashboard/'+version+'/parts/'+name+'",size:'+str(len(chunk))+'}')
+          assert b"".join((target/f"extension-{version}.part{i}").read_bytes() for i in range(1,len(parts)+1))==data
+          (target.parent/"release.json").write_text(json.dumps({"version":version,"size":len(data),"parts":len(parts),"sha256":digest,"baseline":"0.13.45","channel":"candidate","validation_run":49738040570},indent=2)+"\n")
+          page=Path("download-extension.html")
+          fallback=Path("download-extension-0.13.45.html")
+          if not fallback.exists():
+              old=page.read_text()
+              assert "0.13.45" in old and "0.13.46" not in old
+              fallback.write_text(old)
+          text=fallback.read_text().replace("0.13.45",version)
+          text=text.replace("Dashboard-0.13.46.zip","Dashboard-0.13.46-candidate.zip")
+          text=text.replace("กำลังเตรียม Extension 0.13.46","กำลังเตรียม Extension 0.13.46 (ฉบับทดสอบ)")
+          text=text.replace('<div class="progress"', '<p style="color:#9a3412;font-weight:700">ฉบับทดสอบ: ผ่านการทดสอบอัตโนมัติแล้ว แต่ยังไม่ยืนยันการตรวจจริงและ API Production ไม่ควรใช้เผยแพร่ผลจริง <br><a href="download-extension-0.13.45.html">ดาวน์โหลดรุ่นก่อนหน้า 0.13.45</a></p>\n    <div class="progress"',1)
+          text=re.sub(r'    const PARTS=\[.*?\n    \];',lambda m:'    const PARTS=[\n'+',\n'.join(entries)+'\n    ];',text,flags=re.S)
+          text=re.sub(r"const EXPECTED_SIZE=\d+",f"const EXPECTED_SIZE={len(data)}",text)
+          text=re.sub(r'const EXPECTED_SHA256="[A-F0-9]+"',f'const EXPECTED_SHA256="{digest}"',text)
+          assert str(len(data)) in text and digest in text and "ฉบับทดสอบ" in text
+          page.write_text(text)
+          admin=Path("audit-review.html")
+          a=admin.read_text()
+          a=a.replace('รุ่น <strong>0.13.45</strong>','รุ่นล่าสุด <strong>0.13.46 (ฉบับทดสอบ)</strong>')
+          a=a.replace('href="download-extension.html?v=0.13.45">⇩ ดาวน์โหลด Dashboard 0.13.45</a>','href="download-extension.html?v=0.13.46">⇩ ดาวน์โหลด Dashboard 0.13.46 (ทดสอบ)</a><a class="button extension-download" href="download-extension-0.13.45.html">ดาวน์โหลด 0.13.45</a>')
+          assert "download-extension.html?v=0.13.46" in a and "download-extension-0.13.45.html" in a
+          admin.write_text(a)
+          readme=Path("downloads/dashboard/README.md")
+          readme.write_text(readme.read_text().replace("- 0.13.45 (รุ่นที่หน้า Download ใช้งาน)","- 0.13.45 (รุ่นก่อนหน้า)\n- 0.13.46 (ฉบับทดสอบ; หน้า Download ล่าสุด, ยังไม่ยืนยัน API Production)"))
+          print(json.dumps({"version":version,"parts":len(parts),"size":len(data),"sha256":digest}))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add downloads/dashboard/0.13.46 downloads/dashboard/README.md download-extension.html download-extension-0.13.45.html audit-review.html
+          git commit -m "release: publish verified DL 0.13.46 candidate download and 0.13.45 fallback"
+          git push origin HEAD:main
