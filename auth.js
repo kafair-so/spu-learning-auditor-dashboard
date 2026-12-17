@@ -1,6 +1,7 @@
 (() => {
   const cfg = window.OOE_AUTH_CONFIG || {};
   const loginPage = "login.html";
+  const signedOutKey = "ooe_explicit_logout";
   let renewalPromise = null;
   let renewalTimer = null;
 
@@ -50,7 +51,7 @@
 
   function getCredential() {
     const key = cfg.storageKey || "ooe_google_credential";
-    const token = sessionStorage.getItem(key) || localStorage.getItem(key) || "";
+    const token = localStorage.getItem(signedOutKey) ? "" : sessionStorage.getItem(key) || localStorage.getItem(key) || "";
     if (token && !sessionStorage.getItem(key)) sessionStorage.setItem(key, token);
     return token;
   }
@@ -98,6 +99,7 @@
     const token = response && response.credential;
     const user = validateCredential(token);
     if (!user) return null;
+    localStorage.removeItem(signedOutKey);
     saveCredential(token);
     scheduleCredentialRenewal();
     window.dispatchEvent(new CustomEvent("ooeauthrenewed", { detail:{ email:user.email } }));
@@ -132,6 +134,7 @@
 
   async function refreshCredential({ interactive = false } = {}) {
     if (validateCredential(getCredential()) && secondsUntilExpiry() > 10 * 60) return true;
+    if (localStorage.getItem(signedOutKey)) return false;
     if (renewalPromise) return renewalPromise;
     renewalPromise = loadGoogleIdentity().then(available => new Promise(resolve => {
       if (!available || !window.google?.accounts?.id) { resolve(false); return; }
@@ -140,7 +143,7 @@
       try {
         google.accounts.id.initialize({
           client_id: cfg.googleClientId,
-          callback: response => finish(Boolean(acceptCredential(response))),
+          callback: response => finish(!localStorage.getItem(signedOutKey) && Boolean(acceptCredential(response))),
           hd: cfg.allowedDomain,
           auto_select: true,
           cancel_on_tap_outside: !interactive
@@ -172,11 +175,11 @@
 
   function dashboardUrl() {
     const next = new URLSearchParams(location.search).get("next");
-    if (next && !next.includes("://") && !next.startsWith("//")) return next;
+    if (next && /^[a-z0-9_-]+\.html(?:[?#].*)?$/i.test(next) && !/^login\.html/i.test(next)) return next;
     return "index.html";
   }
 
-  function requireAuth() {
+  function requireAuth(waitForReviewer = false) {
     const user = getUser();
     if (!user) {
       const current = location.pathname.split("/").pop() || "index.html";
@@ -184,7 +187,7 @@
       location.replace(loginPage + "?next=" + encodeURIComponent(current + suffix));
       return null;
     }
-    document.documentElement.classList.remove("auth-check");
+    if (!waitForReviewer) document.documentElement.classList.remove("auth-check");
     scheduleCredentialRenewal();
     window.addEventListener("DOMContentLoaded", () => renderUser(user));
     revealReviewerLinks();
@@ -213,7 +216,7 @@
   }
 
   async function requireReviewer() {
-    const user = requireAuth();
+    const user = requireAuth(true);
     if (!user) return null;
     if (user.preview && cfg.previewMode) {
       document.documentElement.classList.remove("auth-check");
@@ -255,6 +258,7 @@
   }
 
   function logout() {
+    localStorage.setItem(signedOutKey, "1");
     clearTimeout(renewalTimer);
     clearCredential();
     try {
@@ -265,7 +269,7 @@
     location.replace(loginPage);
   }
 
-  function setupLogin() {
+  async function setupLogin() {
     const msg = document.getElementById("loginMessage");
     const box = document.getElementById("googleSignIn");
 
@@ -284,16 +288,22 @@
       return;
     }
 
-    if (!window.google || !google.accounts || !google.accounts.id) {
-      setTimeout(setupLogin, 150);
+    if (!await loadGoogleIdentity()) {
+      if (msg) {
+        msg.textContent = "โหลด Google ไม่สำเร็จ กรุณาตรวจการเชื่อมต่อแล้วโหลดหน้าใหม่";
+        msg.className = "message error";
+      }
       return;
     }
+
+    const autoReviewer = dashboardUrl().split(/[?#]/)[0] === "audit-review.html"
+      && !localStorage.getItem(signedOutKey);
 
     google.accounts.id.initialize({
       client_id: cfg.googleClientId,
       callback: handleGoogleCredential,
       hd: cfg.allowedDomain,
-      auto_select: false,
+      auto_select: autoReviewer,
       cancel_on_tap_outside: true
     });
 
@@ -306,6 +316,11 @@
       logo_alignment: "left",
       width: 300
     });
+
+    if (autoReviewer) {
+      // Google may require an account choice. Keep the button available.
+      try { google.accounts.id.prompt(); } catch (_) {}
+    }
   }
 
   window.OOEAuth = {
