@@ -130,3 +130,6 @@ Owner-confirmed 0.3.42 PDF regression: blank pages and stretched session borders
 
 - DL **0.13.47 candidate**: first-session interaction recognition; 98 targeted assertions passed; full suite 43/45 with two baseline static assertion failures. Local ZIP only, no website/API change. See HANDOFF_DL.md.
 - LL **0.3.44 candidate**: selective DL inspection backport plus session-1 interaction, LL policies/PDF preserved; 98 targeted assertions passed, full remaining suite 106/106 with timed-out Chromium fixture excluded. Local ZIP only. See HANDOFF_LL.md and HANDOFF_SHARED_CORE.md. Both require authenticated browser acceptance; no full parity claim.
+
+## 17 December 2026
+DL 0.13.47 released with API v69. See HANDOFF_DL.md. LL unchanged.

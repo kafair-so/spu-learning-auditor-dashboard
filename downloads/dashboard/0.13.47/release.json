@@ -1,0 +1,9 @@
+{
+  "version": "0.13.47",
+  "size": 9674005,
+  "parts": 25,
+  "sha256": "6460050A98183A5A9E35F942163BBA343521CDADB90721C0BABC6C004EE37D83",
+  "baseline": "0.13.46",
+  "channel": "stable",
+  "apiVersion": 69
+}
