@@ -872,12 +872,65 @@ function parseGrPublicCatalog(text) {
 
 // GRGS_Public is the authoritative current reporting scope. Validate the
 // whole response before any write; never treat a failed request as an empty catalog.
-async function fetchCurrentGrCatalog() {
-  const response = await fetch(GR_PUBLIC_CATALOG_URL + "&_=" + Date.now(), {
-    cache:"no-store",signal:AbortSignal.timeout(15000)
-  }).catch(()=>{throw Object.assign(new Error("legacy_course_profile_catalog_unavailable"),{status:503});});
-  if(!response.ok)throw Object.assign(new Error("catalog_GRGS_Public_http_"+response.status),{status:503});
-  return parseGrPublicCatalog(await response.text());
+// GR queue lookups share a short-lived positive snapshot. Never retire a job
+// from this cache. Explicit catalog sync and removal confirmation always fetch live.
+const GR_CACHE_MS = 300000;
+const catalogTimes = new WeakMap();
+async function rememberGrCatalog(rows) {
+  const observed_at=catalogTimes.get(rows);
+  if(!observed_at)return;
+  const entries=rows.map(({courseCode,courseProfile,credits,courseLink})=>({courseCode,courseProfile,credits,courseLink}));
+  try {
+    const {error}=await db.from("gr_catalog_cache").upsert({scope:"691GR",observed_at,entries},{onConflict:"scope"}).abortSignal(AbortSignal.timeout(2500));
+    if(error)console.warn("GR cache write failed",error.code);
+  }catch{console.warn("GR cache write unavailable");}
+}
+async function recentGrCatalog() {
+  try{
+    const {data,error}=await db.from("gr_catalog_cache").select("observed_at,entries").eq("scope","691GR")
+      .gt("observed_at",new Date(Date.now()-GR_CACHE_MS).toISOString()).abortSignal(AbortSignal.timeout(2500)).maybeSingle();
+    if(error||!data)return null;
+    const age=Date.now()-Date.parse(data.observed_at),rows=data.entries;
+    if(!(age>=0&&age<GR_CACHE_MS)||!Array.isArray(rows)||!rows.length)return null;
+    const ids=new Set();
+    for(const row of rows){
+      const id=courseId(row);
+      if(!id||ids.has(id)||!row.courseCode||!row.courseProfile.startsWith("691GR-"+row.courseCode.toUpperCase()+"(")
+        ||!Number.isInteger(row.credits)||row.credits<1||row.credits>30)return null;
+      ids.add(id);
+    }
+    return rows;
+  }catch{return null;}
+}
+async function fetchCurrentGrCatalog(save=true) {
+  for(let attempt=0;attempt<2;attempt++){
+    const observed=new Date().toISOString();
+    let text;
+    try {
+      const response=await fetch(GR_PUBLIC_CATALOG_URL+"&_="+Date.now(),{
+        cache:"no-store",signal:AbortSignal.timeout(attempt?8000:30000)
+      });
+      if(!response.ok)throw Object.assign(new Error("catalog_GRGS_Public_http_"+response.status),{status:503,http:response.status});
+      text=await response.text();
+    }catch(error){
+      console.warn("GR catalog read failed",attempt+1,error.http||error.name);
+      if(!attempt&&(!error.http||error.http>=500||error.http===408||error.http===429)){
+        await new Promise(resolve=>setTimeout(resolve,500+Math.random()*500));
+        continue;
+      }
+      if(error.http)throw error;
+      throw Object.assign(new Error("legacy_course_profile_catalog_unavailable"),{status:503});
+    }
+    const rows=parseGrPublicCatalog(text);
+    catalogTimes.set(rows,observed);
+    if(save)await rememberGrCatalog(rows);
+    return rows;
+  }
+}
+async function grRowsForCourse(id){
+  const recent=await recentGrCatalog();
+  if(recent?.some(row=>courseId(row)===String(id)))return recent;
+  return fetchCurrentGrCatalog();
 }
 function catalogIdentity(rows) {
   return JSON.stringify(rows.map(r=>[courseId(r),r.courseCode,r.courseProfile,r.credits,r.courseLink]).sort((a,b)=>a[0].localeCompare(b[0])));
@@ -891,7 +944,7 @@ function catalogRemovalPlan(activeRows, rows) {
   return removed;
 }
 async function syncCatalog() {
-  const rawRows = await fetchCurrentGrCatalog();
+  const rawRows = await fetchCurrentGrCatalog(false);
   if (!rawRows.length || rawRows.some(row => !courseId(row))) {
     throw Object.assign(new Error("invalid_or_incomplete_course_catalog"), { status: 422 });
   }
@@ -936,7 +989,7 @@ async function syncCatalog() {
   // Require a second consistent, independently fetched, fully validated
   // snapshot before deactivating anything. Preserve the 20% safety limit.
   if(removedIds.length){
-    const confirmation=await fetchCurrentGrCatalog();
+    const confirmation=await fetchCurrentGrCatalog(false);
     if(catalogIdentity(confirmation)!==catalogIdentity(rawRows))throw Object.assign(new Error("catalog_changed_during_sync"),{status:409});
   }
   // The old timestamp-based version changed on every button click.  That
@@ -969,6 +1022,7 @@ async function syncCatalog() {
       .in("course_id", staleIds).eq("status", "queued");
     if (cancelError) throw cancelError;
   }
+  await rememberGrCatalog(rawRows);
   return { version, count: courses.length, retiredCount:staleIds.length };
 }
 
@@ -1136,7 +1190,7 @@ async function queueOneCourse(request) {
   const { criteriaMode, semesterCode } = criteriaRequest(body);
   if (!courseId) throw Object.assign(new Error("course_id_required"), { status:400 });
   // Never enqueue a stale browser row, including a title that already has a profile.
-  const currentRows=await fetchCurrentGrCatalog();
+  const currentRows=await grRowsForCourse(courseId);
   if(!currentRows.some(row=>String(new URL(row.courseLink).searchParams.get("id"))===courseId))return {queued:false,reason:"course_not_available"};
   const { data: course, error: courseError } = await db.from("courses")
     .select("course_id").eq("course_id", courseId).eq("active", true).eq("course_group","GR").maybeSingle();
@@ -1294,9 +1348,7 @@ async function resolveLegacyCourseContext(course, currentRows = null) {
   }else if(!meta){
     // Some i-Learning titles do not carry the profile. Resolve only the exact
     // published GR Course ID; never infer from course code or default to T.
-    const response=await fetch(GR_PUBLIC_CATALOG_URL+"&_="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(15000)});
-    if(!response.ok)throw Object.assign(new Error("legacy_course_profile_catalog_unavailable"),{status:503});
-    const rows=parseCsv(await response.text()).filter(row=>row.group==="GR"&&courseId(row)===String(course.course_id));
+    const rows=(await grRowsForCourse(course.course_id)).filter(row=>courseId(row)===String(course.course_id));
     if(rows.length!==1)throw Object.assign(new Error("legacy_course_profile_not_unique"),{status:409});
     meta=parseLegacyCourseProfile(rows[0].courseProfile);
   }
@@ -1311,21 +1363,31 @@ async function claimGrJob(worker) {
   const ids = await grCourseIds();
   if (!ids.length) return null;
   let currentRows=null;
-  // Each claim uses a fresh, validated catalog, including courses whose DB
-  // titles already include a profile. An outage must not cancel any jobs.
+  // Refresh a cache miss or conflict before considering cancellation.
   for (let attempt=0;attempt<Math.max(4,ids.length+4);attempt++) {
     const now = new Date().toISOString();
     const eligible = `status.eq.queued,and(status.eq.running,lease_expires_at.lt.${now})`;
     const {data:candidate,error:findError} = await db.from("audit_jobs").select("job_id,course_id,attempts,criteria_mode,semester_code").in("course_id",ids).or(eligible).order("priority",{ascending:false}).order("created_at",{ascending:true}).limit(1).maybeSingle();
     if (findError) throw findError;
     if (!candidate) return null;
-    if(!currentRows)currentRows=await fetchCurrentGrCatalog();
     const course=await loadGrCourseForJob(candidate.course_id);
+    if(!currentRows){
+      const recent=await recentGrCatalog();
+      const row=recent?.find(r=>courseId(r)===String(candidate.course_id));
+      if(row&&row.courseCode===course.course_code&&row.credits===Number(course.course_credits)&&row.courseLink===course.course_url){
+        try{
+          if(candidate.criteria_mode==="legacy_12569")await resolveLegacyCourseContext(course,recent);
+          currentRows=recent;
+        }catch{ /* verify against live source below */ }
+      }
+      if(!currentRows)currentRows=await fetchCurrentGrCatalog();
+    }
     let context;
     try{
       if(!currentRows.some(row=>courseId(row)===String(candidate.course_id)))throw Object.assign(new Error("course_removed_from_active_catalog"),{status:409});
       context=candidate.criteria_mode==="legacy_12569"?await resolveLegacyCourseContext(course,currentRows):null;
     }catch(error){
+      if(!catalogTimes.has(currentRows))throw Object.assign(new Error("legacy_course_profile_catalog_unavailable"),{status:503});
       const reason=String(error.message||error);
       if(!["course_removed_from_active_catalog","legacy_course_profile_not_unique","legacy_course_type_not_verified","legacy_course_credits_not_verified","legacy_course_catalog_credits_changed"].includes(reason))throw error;
       // Retire only this exact eligible job, not a live job or any old audit.
@@ -1341,6 +1403,7 @@ async function claimGrJob(worker) {
     }).eq("job_id",candidate.job_id).eq("course_id",candidate.course_id).or(eligible).select("*").maybeSingle();
     if (error) throw error;
     if (data) return {...data,...metadata,course:{...course,...metadata}};
+    if(!catalogTimes.has(currentRows))currentRows=null;
   }
   return null;
 }

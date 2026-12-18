@@ -131,3 +131,6 @@
 
 ## 2026-12-17 — DL 0.13.47 release
 Owner requested full web release. SHA-256 6460050A98183A5A9E35F942163BBA343521CDADB90721C0BABC6C004EE37D83, 9674005 bytes, 25 parts. Updated stale test assertions for cancellation wrapper and capacity checks on both paths. Node 45/45, 98 interaction assertions, ZIP CRC, manifest paths, download script reconstruction with simulated DOM and 168 quiz cases passed. API v69 active, adds only 0.13.47 to rev2 quiz handling. No score migration. Authenticated Chrome/Moodle and real submission still unverified. Check one GR session with intro forum and later quizzes before bulk use. Fallback download-extension-0.13.45.html. LL unchanged.
+
+## 2026-12-18 — API v70 GR catalog resilience
+Five 503s around 09:25–09:27 ICT at ~15 s. Use service-only gr_catalog_cache for positive queue lookups (<300 s from read start). No instructors or scores stored. Live read 30 s plus one 8 s transient retry. No cache for sync, confirmation, or resume. Never cancel on a cached miss or transport failure. Run node tests/gr-queue-cache.test.mjs. Existing worker retries in 15 s. No queue reset, score migration or DL release. To roll back redeploy v69 sources and previous web client. Cache can remain unused.

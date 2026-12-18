@@ -40,7 +40,12 @@
     if(options.auth!==false&&!token)throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่เพื่อให้เครื่องตรวจทำงานต่อ");
     const {auth,...fetchOptions}=options;
     const response=await fetch(base+"/api"+path,{...fetchOptions,headers:{...(token?{Authorization:`Bearer ${token}`}:{ }),apikey:cfg.supabasePublishableKey||"",...(options.body?{"Content-Type":"application/json"}:{}),...(options.headers||{})}});
-    if(!response.ok){let detail={};try{detail=await response.json();}catch{}const message=detail.error||`HTTP ${response.status}`;if(options.auth!==false&&(response.status===401||window.OOEAuth?.isSessionError(message)))throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่เพื่อให้เครื่องตรวจทำงานต่อ");throw Object.assign(new Error(message),{status:response.status});}
+    if(!response.ok){let detail={};try{detail=await response.json();}catch{}const code=detail.error||`HTTP ${response.status}`;
+    const catalogDown=response.status===503&&/^(legacy_course_profile_catalog_unavailable|catalog_GRGS_Public_http_\d+)$/.test(code);
+    const message=catalogDown?(path==="/v1/worker/jobs/claim"
+      ?"เชื่อมต่อรายชื่อวิชา GR ไม่สำเร็จ · คิวเดิมยังอยู่ ระบบจะลองใหม่ใน 15 วินาที"
+      :"ยังอ่านรายชื่อวิชา GR ไม่สำเร็จ กรุณาลองอีกครั้งในอีกสักครู่"):code;
+    if(options.auth!==false&&(response.status===401||window.OOEAuth?.isSessionError(message)))throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่เพื่อให้เครื่องตรวจทำงานต่อ");throw Object.assign(new Error(message),{status:response.status});}
     return response.json();
   }
   async function publicResults(){
@@ -96,7 +101,7 @@
     cancelRunningJob:jobId=>request(`/v1/admin/jobs/${encodeURIComponent(jobId)}/cancel-running`,{method:"POST",body:"{}",signal:AbortSignal.timeout(20000)}),
     stopRunningJob:jobId=>request(`/v1/admin/jobs/${encodeURIComponent(jobId)}/stop-running`,{method:"POST",body:"{}",signal:AbortSignal.timeout(20000)}),
     stoppedWorkerJobs:()=>request("/v1/admin/jobs/stopped",{cache:"no-store"}),
-    resumeStoppedJob:jobId=>request(`/v1/admin/jobs/${encodeURIComponent(jobId)}/resume-stopped`,{method:"POST",body:"{}",signal:AbortSignal.timeout(30000)}),
+    resumeStoppedJob:jobId=>request(`/v1/admin/jobs/${encodeURIComponent(jobId)}/resume-stopped`,{method:"POST",body:"{}",signal:AbortSignal.timeout(55000)}),
     claimJob:()=>request("/v1/worker/jobs/claim",{method:"POST",body:"{}"}),
     submitResult:(jobId,result)=>request(`/v1/worker/jobs/${encodeURIComponent(jobId)}/result`,{method:"POST",body:JSON.stringify(result),signal:AbortSignal.timeout(90000)})
   };
