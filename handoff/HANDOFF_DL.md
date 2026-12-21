@@ -134,3 +134,6 @@ Owner requested full web release. SHA-256 6460050A98183A5A9E35F942163BBA343521CD
 
 ## 2026-12-18 — API v70 GR catalog resilience
 Five 503s around 09:25–09:27 ICT at ~15 s. Use service-only gr_catalog_cache for positive queue lookups (<300 s from read start). No instructors or scores stored. Live read 30 s plus one 8 s transient retry. No cache for sync, confirmation, or resume. Never cancel on a cached miss or transport failure. Run node tests/gr-queue-cache.test.mjs. Existing worker retries in 15 s. No queue reset, score migration or DL release. To roll back redeploy v69 sources and previous web client. Cache can remain unused.
+
+## 2026-12-21 — API v71 GR roster sync
+Standalone reviewer action compares live GRGS_Public against active GR by Moodle id. No new queue. Removals require independent reread plus 69/1-GR comparison (reviewer attestation if private). Refuse conflicts, stale plans, >20% removals and running affected jobs. Transaction preserves audit history and supersedes pending/blocked outbox. Existing queue-all flow unchanged. Run node tests/gr-catalog-preview.test.mjs. Current 136 active after 21471 and 21473 retired. Rollback to API v70 and preceding UI together.

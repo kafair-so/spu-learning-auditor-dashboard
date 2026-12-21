@@ -89,6 +89,7 @@
     accessUsers:()=>request("/v1/admin/access-users"),
     saveAccessUser:(email,displayName="",role="admin")=>request("/v1/admin/access-users",{method:"POST",body:JSON.stringify({email,displayName,role})}),
     setAccessUserStatus:(email,active)=>request(`/v1/admin/access-users/${encodeURIComponent(email)}/status`,{method:"POST",body:JSON.stringify({active})}),
+    reconcileGr:payload=>request("/v1/admin/catalog/reconcile",{method:"POST",body:JSON.stringify(payload)}),
     queueMissing:catalogVersion=>request("/v1/admin/jobs/missing",{method:"POST",body:JSON.stringify({catalogVersion})}),
     queueSelected:(scope,criteriaMode="current",semesterCode="")=>request("/v1/admin/jobs/selected",{method:"POST",body:JSON.stringify({scope,criteriaMode,semesterCode})}),
     queueCourse:(courseId,criteriaMode="current",semesterCode="")=>request("/v1/admin/jobs/course",{method:"POST",body:JSON.stringify({courseId,criteriaMode,semesterCode})}),

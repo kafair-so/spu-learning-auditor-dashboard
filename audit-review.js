@@ -87,10 +87,58 @@
   function setQueueMessage(text,type="ok"){$("queueMessage").textContent=text;$("queueMessage").className=`message ${type}`;}
   function setWorkerMessage(text,type="ok"){$("workerMessage").textContent=text;$("workerMessage").className=`message ${type}`;}
   function setAccessMessage(text,type="ok"){$("accessMessage").textContent=text;$("accessMessage").className=`message ${type}`;}
+  async function reconcileGr(plan=null){
+    if(queueBusy)return;
+    const box=$("grChanges"),apply=!!plan;
+    const checked=$("confirmGrAbsence")?.checked===true;
+    setQueueBusy(true,apply?"กำลังบันทึกรายวิชา GR…":"กำลังเทียบรายวิชา GR กับข้อมูลกลาง…");
+    box.hidden=true;box.replaceChildren();
+    try{
+      const p=await AuditApi.reconcileGr(apply?{mode:"apply",token:plan.token,checked}:{mode:"preview"});
+      if(apply){
+        setQueueMessage("ซิงก์แล้ว "+p.count+" รายวิชา · เพิ่ม "+p.addedCount+" · เปลี่ยนข้อมูล "+p.updatedCount+" · นำออก "+p.retiredCount+" · ไม่ได้สร้างคิวใหม่");
+        const reload=await Promise.allSettled([loadResults(),loadQueueOverview(),loadCourseCatalog()]);
+        if(reload.some(x=>x.status==="rejected"))setQueueMessage("บันทึกแล้ว แต่รีเฟรชไม่ครบ กรุณาโหลดหน้าใหม่","error");
+        return;
+      }
+      const total=p.added.length+p.updated.length+p.removed.length;
+      if(!total){setQueueMessage("ตรวจสอบแล้ว รายชื่อ GR ตรงกันทั้ง "+p.count+" รายวิชา · ไม่มีการเปลี่ยนแปลง");return;}
+      setQueueMessage("");
+      box.hidden=false;
+      const line=(v)=>{const el=document.createElement("p");el.textContent=v;box.append(el);};
+      line("ก่อนซิงก์ "+p.previous+" → หลังซิงก์ "+p.count+" รายวิชา · ยังไม่ได้บันทึก");
+      for(const [name,list] of [["เพิ่มหรือคืนเข้า",p.added],["เปลี่ยนข้อมูล",p.updated],["นำออก",p.removed]]){
+        if(!list.length)continue;
+        const section=document.createElement("details"),heading=document.createElement("summary");
+        heading.textContent=name+" "+list.length+" รายวิชา";section.append(heading);section.open=list===p.removed;
+        const ul=document.createElement("ul");
+        for(const row of list){const li=document.createElement("li");li.textContent=row.code+" ("+row.id+") · "+row.title;ul.append(li);}
+        section.append(ul);box.append(section);
+      }
+      line("ไม่สร้างคิวตรวจใหม่และเก็บประวัติเดิม วิชาที่นำออกจะหยุดงานรอตรวจและงานรอซิงก์ Main Data");
+      const confirmBtn=document.createElement("button"),close=document.createElement("button");
+      confirmBtn.type=close.type="button";confirmBtn.className="primary";confirmBtn.textContent="ยืนยันซิงก์รายวิชา";close.textContent="ยกเลิก";
+      close.onclick=()=>{box.hidden=true;box.replaceChildren();};
+      if(p.second==="manual"){
+        const link=document.createElement("a");link.href="https://docs.google.com/spreadsheets/d/1q8Dfe2f79ehjk7NsefGGYP6UduajKJDV7E79w1_fKMg/edit#gid=1339443713";link.target="_blank";link.rel="noopener";link.textContent="เปิดชีต 69/1-GR เพื่อตรวจ Course ID ที่จะนำออก";box.append(link);
+        const label=document.createElement("label"),tick=document.createElement("input");tick.type="checkbox";tick.id="confirmGrAbsence";confirmBtn.disabled=true;
+        tick.onchange=()=>confirmBtn.disabled=!tick.checked;
+        label.append(tick," ระบบอ่านชีตนี้ไม่ได้ ฉันตรวจแล้วว่าไม่พบทุก Course ID ที่จะนำออกใน 69/1-GR");box.append(label);
+      }
+      if(p.second==="verified")line("ตรวจแล้วว่าไม่พบรายการที่จะนำออกในทั้งสองชีต");
+      if(p.second==="conflict")line("ยังมีรายการที่จะนำออกใน 69/1-GR จึงระงับการซิงก์");
+      else {confirmBtn.onclick=()=>reconcileGr(p);box.append(confirmBtn);}
+      box.append(close);
+    }catch(e){
+      const messages={catalog_course_running:"มีรายวิชาที่กำลังตรวจอยู่ในรายการนำออก โปรดรอให้ตรวจเสร็จ",catalog_shrink_requires_manual_review:"รายชื่อเปลี่ยนเกินขอบเขตที่กำหนด โปรดตรวจสอบชีต",verify_gr_sheet:"โปรดตรวจรายชื่อใน 69/1-GR",catalog_changed_during_sync:"รายชื่อเปลี่ยนระหว่างตรวจ กรุณาซิงก์ใหม่",catalog_sync_recheck:"บันทึกไม่ได้ กรุณาเทียบรายชื่ออีกครั้ง"};
+      setQueueMessage(messages[e.message]||"ซิงก์รายวิชาไม่สำเร็จ · "+e.message,"error");
+    }finally{setQueueBusy(false);}
+  }
+  $("grSync")?.addEventListener("click",()=>reconcileGr());
   function setQueueBusy(busy,text="กำลังเตรียมคิวตรวจ…"){
     queueBusy=busy;
     $("queueFeedback").hidden=!busy;$("queueFeedbackText").textContent=text;
-    ["queueMissing","refreshAll","queueScope","queueCourseSearch","queueCourseSelect","queueCourseAdd","queueCriteriaMode","queueCatalogReload","queueClearAll"].forEach(id=>{const element=$(id);if(element)element.disabled=busy;});
+    ["grSync","queueMissing","refreshAll","queueScope","queueCourseSearch","queueCourseSelect","queueCourseAdd","queueCriteriaMode","queueCatalogReload","queueClearAll"].forEach(id=>{const element=$(id);if(element)element.disabled=busy;});
     document.querySelectorAll(".queue-remove-one").forEach(button=>button.disabled=busy);
     if(!busy&&$("queueClearAll"))$("queueClearAll").disabled=!(queueOverviewData?.pending||[]).some(job=>job.status==="queued");
     populateCoursePicker();

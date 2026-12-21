@@ -943,7 +943,19 @@ function catalogRemovalPlan(activeRows, rows) {
   if(activeRows.length&&removed.length>activeRows.length*0.2)throw Object.assign(new Error("catalog_shrink_requires_manual_review"),{status:409});
   return removed;
 }
-async function syncCatalog() {
+async function checkGrSheet(removed,rows){
+  if(!removed.length)return "none";
+  try{
+    const res=await fetch(GR_PUBLIC_CATALOG_URL.replace("gid=131857057","gid=1339443713")+"&_="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(12000)});
+    if(!res.ok)return "manual";
+    const records=parseCsv(await res.text());
+    const ids=new Set(records.map(r=>courseId({courseLink:r.link})).filter(Boolean));
+    if(removed.some(id=>ids.has(id)))return "conflict";
+    if(!records.length||!("รหัสวิชา" in records[0])||!rows.every(r=>ids.has(courseId(r))))return "manual";
+    return "verified";
+  }catch{return "manual";}
+}
+async function syncCatalog(options=null) {
   const rawRows = await fetchCurrentGrCatalog(false);
   if (!rawRows.length || rawRows.some(row => !courseId(row))) {
     throw Object.assign(new Error("invalid_or_incomplete_course_catalog"), { status: 422 });
@@ -981,14 +993,14 @@ async function syncCatalog() {
     throw Object.assign(new Error("catalog_shrink_requires_manual_review"), { status: 409 });
   }
   const {data:activeGr,error:activeGrError} = await db.from("courses")
-    .select("course_id").eq("active",true).eq("course_group","GR").limit(5000);
+    .select("course_id,course_code,course_title,course_url,course_credits,faculty,instructor_names,catalog_version").eq("active",true).eq("course_group","GR").limit(5000);
   if(activeGrError)throw activeGrError;
   if(Number(previousCount||0)!==(activeGr||[]).length)throw Object.assign(new Error("catalog_active_snapshot_incomplete"),{status:409});
   const removedIds=catalogRemovalPlan(activeGr||[],rawRows);
   // A normal report retirement (e.g. no enrolled students) is not a failure.
   // Require a second consistent, independently fetched, fully validated
   // snapshot before deactivating anything. Preserve the 20% safety limit.
-  if(removedIds.length){
+  if(removedIds.length&&options?.mode!=="preview"){
     const confirmation=await fetchCurrentGrCatalog(false);
     if(catalogIdentity(confirmation)!==catalogIdentity(rawRows))throw Object.assign(new Error("catalog_changed_during_sync"),{status:409});
   }
@@ -1008,6 +1020,25 @@ async function syncCatalog() {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(fingerprint)));
   const version = `sheet-gr-${Array.from(new Uint8Array(hash)).map(byte => byte.toString(16).padStart(2, "0")).join("").slice(0, 20)}`;
   courses.forEach(course => { course.catalog_version = version; });
+  if(options){
+    const old=new Map(activeGr.map(c=>[c.course_id,c]));
+    const label=c=>({id:c.course_id,code:c.course_code,title:c.course_title});
+    const added=courses.filter(c=>!old.has(c.course_id)).map(label);
+    const removed=activeGr.filter(c=>removedIds.includes(c.course_id)).map(label).sort((a,b)=>a.id.localeCompare(b.id));
+    const fields=["course_title","course_code","course_credits","faculty","course_url","instructor_names"];
+    const updated=courses.filter(c=>old.has(c.course_id)&&fields.some(k=>JSON.stringify(c[k])!==JSON.stringify(old.get(c.course_id)[k]))).map(label);
+    const second=await checkGrSheet(removedIds,rawRows);
+    const before=activeGr.map(({course_id,catalog_version})=>({course_id,catalog_version})).sort((x,y)=>x.course_id.localeCompare(y.course_id));
+    const material=JSON.stringify([version,before,second,removed,updated,courses.map(c=>[c.course_id,c.instructor_names])]);
+    const token=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(material)))).join("-");
+    if(options.mode==="preview")return {count:courses.length,previous:before.length,added,removed,updated,second,token};
+    if(options.token!==token)throw Object.assign(new Error("catalog_changed_during_sync"),{status:409});
+    if(second==="conflict"||second==="manual"&&options.checked!==true)throw Object.assign(new Error("verify_gr_sheet"),{status:409});
+    const {error}=await db.rpc("apply_gr_catalog_preview",{p_courses:courses,p_before:before,p_removed:removedIds});
+    if(error)throw Object.assign(new Error(error.message==="catalog_course_running"?error.message:"catalog_sync_recheck"),{status:409});
+    await rememberGrCatalog(rawRows);
+    return {count:courses.length,retiredCount:removed.length,addedCount:added.length,updatedCount:updated.length};
+  }
   for (let offset = 0; offset < courses.length; offset += 500) {
     const { error } = await db.from("courses").upsert(courses.slice(offset, offset + 500), { onConflict: "course_id" });
     if (error) throw error;
@@ -1572,6 +1603,12 @@ Deno.serve(async request => {
       return respond(request, 200, await setAccessUserStatus(request, parts[3]));
     }
     if (request.method === "GET" && parts.join("/") === "v1/admin/jobs/stopped") return respond(request,200,await stoppedWorkerJobs(request),"private, no-store");
+    if(request.method==="POST"&&parts.join("/")==="v1/admin/catalog/reconcile"){
+      await reviewer(request);
+      const opts=await request.json();
+      if(!["preview","apply"].includes(opts?.mode))return respond(request,400,{error:"invalid_catalog_action"});
+      return respond(request,200,await syncCatalog(opts));
+    }
     if (request.method === "POST" && parts.join("/") === "v1/admin/jobs/missing") {
       await reviewer(request); const catalog = await syncCatalog();
       const { data, error } = await db.rpc("enqueue_missing_audits", { p_catalog_version: catalog.version });
