@@ -334,7 +334,18 @@
     if(!summary){node.textContent="สถานะคิวซิงก์ Main Data: ยังไม่ได้รับข้อมูล";return;}
     const pending=Number(summary.pending||0),blocked=Number(summary.blocked||0),verified=Number(summary.verified||0);
     node.textContent="Main Data · ยืนยัน V/W/X แล้ว "+verified+" · รอซิงก์ "+pending+" · ต้องตรวจสอบ "+blocked;
-    if(pending||blocked){const items=(summary.items||[]).slice(0,8).map(x=>(x.courseCode||x.courseId)+" ("+x.courseId+")"+(x.state==="blocked"?" — "+x.error:""));if(items.length)node.textContent+=" · "+items.join(", ");}
+    if(pending||blocked){
+      const items=(summary.items||[]).slice(0,8).map(x=>{
+        const label=(x.courseCode||x.courseId)+" ("+x.courseId+")";
+        const reason=x.error==="sheet_status_sync_timeout"?"รอคำยืนยันจาก Google Sheets เกินเวลา":x.error;
+        const due=Date.parse(x.nextAttemptAt);
+        const retry=x.state==="pending"&&Number.isFinite(due)&&due>Date.now()
+          ?" · ลองอีกครั้งได้ตั้งแต่ "+new Date(due).toLocaleTimeString("th-TH",{timeZone:"Asia/Bangkok",hour12:false})+" น. เวลาไทย":"";
+        return label+(reason?" — "+reason:"")+(x.attempts?" · ลองแล้ว "+x.attempts+" ครั้ง":"")+
+          (x.state==="blocked"?" · หยุดซิงก์อัตโนมัติ โปรดตรวจ V/W/X ใน 69/1-GR":retry);
+      });
+      if(items.length)node.textContent+=" · "+items.join(", ");
+    }
     node.className="message "+(blocked?"error":pending?"":"ok");
   }
   async function serviceSheetQueue(force=false){

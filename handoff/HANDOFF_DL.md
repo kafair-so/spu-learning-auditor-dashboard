@@ -140,3 +140,6 @@ Standalone reviewer action compares live GRGS_Public against active GR by Moodle
 
 ## 2026-12-22 — Dashboard 0.13.48 and API v72
 GR legacy 1/2569 handles trailing Week 16 after complete weeks 1–15 and excludes unrelated sections for GEC121. API accepts the new quiz revision. Local tests passed 46/46. Sheet sync retries are independent of section mapping.
+
+## 2026-12-22 — API v73 GR sync
+Allow 35 seconds for the authenticated V/W/X reply within the worker's 45s request. Stop after five unsuccessful attempts and surface the cause, count and next eligible retry in Bangkok time. Preserve the six-minute guard against overlapping Apps Script executions. Public W/X alone cannot verify a private row. For blocked rows check private V/W/X and course identity against the current published run before reconciliation. Run node tests/gr-sheet-retry.test.mjs.

@@ -33,7 +33,9 @@ function criteriaRequest(body = {}) {
 
 // GRGS_Public is the read source. The private 69/1-GR tab is only
 // written/verified by the authenticated Apps Script webhook.
-const SHEET_WEBHOOK_TIMEOUT_MS = 15000;
+// Allow slow Apps Script readback while staying below the worker's 45s request budget.
+const SHEET_WEBHOOK_TIMEOUT_MS = 35000;
+const GR_SHEET_MAX_ATTEMPTS = 5;
 const SHEET_READBACK_TIMEOUT_MS = 10000;
 
 async function inspectPublishedGrResult(id, expected) {
@@ -117,8 +119,9 @@ async function processGrSheetSync(courseId=null) {
   const permanent=!verified&&/^(?:unauthorized|spreadsheet_not_allowed|invalid_course_identity|invalid_status_update|content_result_mismatch|evidence_course_mismatch|duplicate_course_id|course_not_found|course_identity_changed|course_group_mismatch|sheet_not_found|webhook_not_configured)$/.test(reason);
   // Apps Script may finish after our HTTP timeout. Keep the six-minute lease
   // on ambiguous failures to avoid overlapping requests for the same course.
+  const exhausted=!verified&&!permanent&&Number(task.attempts)>=GR_SHEET_MAX_ATTEMPTS;
   const hold=!verified&&!permanent;
-  const finished=await grSheetRpc("finish_gr_sheet_sync",{p_course_id:task.course_id,p_run_id:task.run_id,p_target_status:task.target_status,p_lease_token:task.lease_token,p_outcome:verified?"verified":permanent?"blocked":"pending",p_error:verified?null:reason,p_retry_seconds:Math.min(360,30*2**Math.min(4,Number(task.attempts||1)-1)),p_hold_lease:hold});
+  const finished=await grSheetRpc("finish_gr_sheet_sync",{p_course_id:task.course_id,p_run_id:task.run_id,p_target_status:task.target_status,p_lease_token:task.lease_token,p_outcome:verified?"verified":(permanent||exhausted)?"blocked":"pending",p_error:verified?null:reason,p_retry_seconds:Math.min(360,30*2**Math.min(4,Number(task.attempts||1)-1)),p_hold_lease:hold});
   return {courseId:task.course_id,runId:task.run_id,state:finished?.state||"pending",reason:verified?null:reason};
 }
 async function queuePublishedGrSync(courseId,runId) {
