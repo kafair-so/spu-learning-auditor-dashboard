@@ -137,3 +137,6 @@ Five 503s around 09:25–09:27 ICT at ~15 s. Use service-only gr_catalog_cache f
 
 ## 2026-12-21 — API v71 GR roster sync
 Standalone reviewer action compares live GRGS_Public against active GR by Moodle id. No new queue. Removals require independent reread plus 69/1-GR comparison (reviewer attestation if private). Refuse conflicts, stale plans, >20% removals and running affected jobs. Transaction preserves audit history and supersedes pending/blocked outbox. Existing queue-all flow unchanged. Run node tests/gr-catalog-preview.test.mjs. Current 136 active after 21471 and 21473 retired. Rollback to API v70 and preceding UI together.
+
+## 2026-12-22 — Dashboard 0.13.48 and API v72
+GR legacy 1/2569 handles trailing Week 16 after complete weeks 1–15 and excludes unrelated sections for GEC121. API accepts the new quiz revision. Local tests passed 46/46. Sheet sync retries are independent of section mapping.
