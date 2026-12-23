@@ -578,10 +578,20 @@
       workerStopResumeSupported=ping?.stopResumeSupported===true;
       const enabled=await AuditWorker.enable();
       if(enabled?.granted===false)throw new Error("ยังไม่ได้อนุญาตให้ Extension เปิดผู้ให้บริการสื่อที่ต้องตรวจ");
+      setWorkerMessage("กำลังซิงก์รายชื่อ GR ก่อนเปิดเครื่องตรวจ…");
+      let roster;
+      try{
+        roster=await AuditApi.reconcileGr({mode:"auto"});
+      }catch(error){
+        throw new Error("ซิงก์รายชื่อ GR ไม่สำเร็จ · ตรวจสอบผ่านปุ่ม “ซิงก์รายวิชา GR” ก่อนเริ่มตรวจ · "+(error.message||String(error)));
+      }
+      if(roster.addedCount||roster.retiredCount||roster.updatedCount){
+        await Promise.allSettled([loadResults(),loadQueueOverview(),loadCourseCatalog()]);
+      }
       workerRunning=true;workerResumeRequested=true;workerStopRequested=false;workerRetry=null;workerNextSheetCheck=0;workerAuthPrompted=false;processedThisSession=0;
       setWorkerProgress(0,"กำลังตรวจสอบ Extension และอ่านคิวกลาง",true,"กำลังเตรียมเครื่องตรวจ…",false);
       $("workerStatus").textContent=`Extension ${ping.version||""} พร้อมใช้งาน`;
-      setWorkerMessage("เปิดเครื่องตรวจแล้ว · กำลังอ่านคิวกลาง");
+      setWorkerMessage("ซิงก์รายชื่อ GR แล้ว "+roster.count+" วิชา · กำลังอ่านคิวกลาง");
     }catch(error){stopWorker(error.message||String(error),"error");}
     finally{workerStarting=false;updateWorkerControls();if(workerRunning)scheduleWorker(0);}
   }

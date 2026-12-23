@@ -954,11 +954,13 @@ async function checkGrSheet(removed,rows){
     const records=parseCsv(await res.text());
     const ids=new Set(records.map(r=>courseId({courseLink:r.link})).filter(Boolean));
     if(removed.some(id=>ids.has(id)))return "conflict";
+    if(records.some(r=>r["รหัสวิชา"]&&!courseId({courseLink:r.link})))return "manual";
     if(!records.length||!("รหัสวิชา" in records[0])||!rows.every(r=>ids.has(courseId(r))))return "manual";
     return "verified";
   }catch{return "manual";}
 }
-async function syncCatalog(options=null) {
+async function syncCatalog(options={mode:"auto",token:"",checked:false}) {
+  const automatic=options.mode==="auto";
   const rawRows = await fetchCurrentGrCatalog(false);
   if (!rawRows.length || rawRows.some(row => !courseId(row))) {
     throw Object.assign(new Error("invalid_or_incomplete_course_catalog"), { status: 422 });
@@ -1023,7 +1025,7 @@ async function syncCatalog(options=null) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(fingerprint)));
   const version = `sheet-gr-${Array.from(new Uint8Array(hash)).map(byte => byte.toString(16).padStart(2, "0")).join("").slice(0, 20)}`;
   courses.forEach(course => { course.catalog_version = version; });
-  if(options){
+  {
     const old=new Map(activeGr.map(c=>[c.course_id,c]));
     const label=c=>({id:c.course_id,code:c.course_code,title:c.course_title});
     const added=courses.filter(c=>!old.has(c.course_id)).map(label);
@@ -1035,29 +1037,13 @@ async function syncCatalog(options=null) {
     const material=JSON.stringify([version,before,second,removed,updated,courses.map(c=>[c.course_id,c.instructor_names])]);
     const token=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(material)))).join("-");
     if(options.mode==="preview")return {count:courses.length,previous:before.length,added,removed,updated,second,token};
-    if(options.token!==token)throw Object.assign(new Error("catalog_changed_during_sync"),{status:409});
-    if(second==="conflict"||second==="manual"&&options.checked!==true)throw Object.assign(new Error("verify_gr_sheet"),{status:409});
+    if(!automatic&&options.token!==token)throw Object.assign(new Error("catalog_changed_during_sync"),{status:409});
+    if(second==="conflict"||second==="manual"&&(automatic||options.checked!==true))throw Object.assign(new Error("verify_gr_sheet"),{status:409});
     const {error}=await db.rpc("apply_gr_catalog_preview",{p_courses:courses,p_before:before,p_removed:removedIds});
     if(error)throw Object.assign(new Error(error.message==="catalog_course_running"?error.message:"catalog_sync_recheck"),{status:409});
     await rememberGrCatalog(rawRows);
-    return {count:courses.length,retiredCount:removed.length,addedCount:added.length,updatedCount:updated.length};
+    return {version,count:courses.length,retiredCount:removed.length,addedCount:added.length,updatedCount:updated.length};
   }
-  for (let offset = 0; offset < courses.length; offset += 500) {
-    const { error } = await db.from("courses").upsert(courses.slice(offset, offset + 500), { onConflict: "course_id" });
-    if (error) throw error;
-  }
-  const staleIds=removedIds;
-  if (staleIds.length) {
-    const { error: disableError } = await db.from("courses")
-      .update({ active: false, updated_at: now }).eq("course_group","GR").eq("active",true).neq("catalog_version",version).in("course_id", staleIds);
-    if (disableError) throw disableError;
-    const { error: cancelError } = await db.from("audit_jobs")
-      .update({ status: "cancelled", last_error: "course_removed_from_active_catalog", updated_at: now, completed_at:now, lease_expires_at:null })
-      .in("course_id", staleIds).eq("status", "queued");
-    if (cancelError) throw cancelError;
-  }
-  await rememberGrCatalog(rawRows);
-  return { version, count: courses.length, retiredCount:staleIds.length };
 }
 
 async function publicResults() {
@@ -1609,7 +1595,7 @@ Deno.serve(async request => {
     if(request.method==="POST"&&parts.join("/")==="v1/admin/catalog/reconcile"){
       await reviewer(request);
       const opts=await request.json();
-      if(!["preview","apply"].includes(opts?.mode))return respond(request,400,{error:"invalid_catalog_action"});
+      if(!["preview","apply","auto"].includes(opts?.mode))return respond(request,400,{error:"invalid_catalog_action"});
       return respond(request,200,await syncCatalog(opts));
     }
     if (request.method === "POST" && parts.join("/") === "v1/admin/jobs/missing") {

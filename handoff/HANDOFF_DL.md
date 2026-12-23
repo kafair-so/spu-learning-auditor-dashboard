@@ -143,3 +143,6 @@ GR legacy 1/2569 handles trailing Week 16 after complete weeks 1–15 and exclud
 
 ## 2026-12-22 — API v73 GR sync
 Allow 35 seconds for the authenticated V/W/X reply within the worker's 45s request. Stop after five unsuccessful attempts and surface the cause, count and next eligible retry in Bangkok time. Preserve the six-minute guard against overlapping Apps Script executions. Public W/X alone cannot verify a private row. For blocked rows check private V/W/X and course identity against the current published run before reconciliation. Run node tests/gr-sheet-retry.test.mjs.
+
+## 2026-12-23 — API v74 GR roster
+Reconcile before worker startup and bulk queue creation. Check removals against a second public snapshot and 69/1-GR before applying through apply_gr_catalog_preview. If the private tab cannot be read automatically, use the existing manual preview and reviewer confirmation. A conflict blocks removal. The roster update preserves historical results and creates no jobs. Test with node tests/gr-catalog-preview.test.mjs and node tests/gr-worker-start.test.mjs.

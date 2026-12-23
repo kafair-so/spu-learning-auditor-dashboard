@@ -11,9 +11,14 @@ ${s.slice(s.indexOf('function parseCsv('),s.indexOf('function isSoloSpecialInstr
 ${s.slice(s.indexOf('function catalogIdentity('),s.indexOf('async function publicResults('))}
 return syncCatalog`)(db,async()=>rows,async()=>({ok:mode!=="manual",text:async()=>"รหัสวิชา,link\\n".replace("\\n","\n")+rows.map(r=>"A,"+r.courseLink).join("\n")+(mode==="conflict"?"\nA,https://dlearning.spu.ac.th/course/view.php?id=10":"")}),async()=>{});
 for(mode of ["manual","conflict","verified"]){
+if(mode==="verified"){
+ const result=await sync();assert.equal(result.retiredCount,1);assert.ok(result.version);
+}else{
+ await assert.rejects(sync({mode:"auto",checked:true}),/verify_gr_sheet/);
+}
 const p=await sync({mode:"preview"});assert.equal(p.second,mode);assert.equal(p.removed.length,1);
 await assert.rejects(sync({mode:"apply",token:"old"}),/catalog_changed/);
 if(mode!=="verified")await assert.rejects(sync({mode:"apply",token:p.token,checked:mode==="conflict"}),/verify_gr_sheet/);
 if(mode==="verified")await sync({mode:"apply",token:p.token});
 }
-assert.equal(writes,1);rows=rows.slice(0,6);await assert.rejects(sync({mode:"preview"}),/catalog_shrink/);console.log("PASS preview, conflicts, stale confirmation, apply and mass removal guard");
+assert.equal(writes,2);rows=rows.slice(0,6);await assert.rejects(sync({mode:"preview"}),/catalog_shrink/);console.log("PASS preview, conflicts, stale confirmation, apply and mass removal guard");
